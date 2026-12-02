@@ -20,7 +20,7 @@ from flask_limiter import Limiter                # rate-limiting tool that block
 from flask_limiter.util import get_remote_address  # helper that identifies a visitor by their IP address so rate limiting knows who to track
 from config import Config       # imports your app's settings (database URL, secret key, etc.) from config.py
 from db import db               # your database connection - all contacts, users, emails, etc. are stored and retrieved through this
-from models import Contact, OutreachOrg, Activity, User, AuditLog, CaseStudy, Task, Group, LoginEvent, ContactFavorite  # imports every database table - each word is one type of record the app can store
+from models import Contact, OutreachOrg, Activity, User, AuditLog, CaseStudy, Task, Group, LoginEvent, ContactFavorite, ContactNote  # imports every database table - each word is one type of record the app can store
 from schemas import ContactSchema  # defines rules for formatting contact data when sending it to the browser as JSON
 from utils import (              # imports helper functions from utils.py for handling file uploads and data cleanup
     read_uploaded_file, clean_dataframe, clean_outreach_orgs,  # read an uploaded file, clean its data, and clean org import data
@@ -1260,6 +1260,7 @@ def create_app(config_class=Config):
                 setattr(keep, col, getattr(drop, col))
         # Transfer activities
         Activity.query.filter_by(contact_id=drop.id).update({'contact_id': keep.id})
+        ContactNote.query.filter_by(contact_id=drop.id).update({'contact_id': keep.id})
         db.session.delete(drop)
         db.session.commit()
         return jsonify({'ok': True, 'kept_id': keep.id})
@@ -1779,6 +1780,7 @@ def create_app(config_class=Config):
             return jsonify({'error': 'admin only'}), 403
         c = Contact.query.get_or_404(contact_id)
         Activity.query.filter_by(contact_id=c.id).delete()
+        ContactNote.query.filter_by(contact_id=c.id).delete()
         db.session.delete(c)
         db.session.commit()
         return jsonify({'purged': True})
@@ -1873,6 +1875,36 @@ def create_app(config_class=Config):
         db.session.add(a)
         db.session.commit()
         return jsonify(a.to_dict()), 201
+
+    @app.route('/api/contacts/<int:contact_id>/notes', methods=['GET'])
+    def list_contact_notes(contact_id):
+        c = Contact.query.get_or_404(contact_id)
+        rows = ContactNote.query.filter_by(contact_id=contact_id)             .order_by(ContactNote.created_at.desc(), ContactNote.id.desc()).all()
+        return jsonify({'imported': c.notes or None, 'notes': [n.to_dict() for n in rows]})
+
+    @app.route('/api/contacts/<int:contact_id>/notes', methods=['POST'])
+    def create_contact_note(contact_id):
+        # Each save adds a new note signed with the user's name and the
+        # date; nothing already written is changed.
+        c = Contact.query.get_or_404(contact_id)
+        body = ((request.get_json(silent=True) or {}).get('body') or '').strip()
+        if not body:
+            return jsonify({'error': 'note is empty'}), 400
+        n = ContactNote(contact_id=c.id, user_id=current_user.id,
+                        author_name=current_user.display_name or current_user.username, body=body)
+        db.session.add(n)
+        db.session.commit()
+        return jsonify(n.to_dict()), 201
+
+    @app.route('/api/contact-notes/<int:note_id>', methods=['DELETE'])
+    def delete_contact_note(note_id):
+        # Only the person who wrote a note (or an admin) can remove it.
+        n = ContactNote.query.get_or_404(note_id)
+        if n.user_id != current_user.id and not current_user.is_admin:
+            return jsonify({'error': 'only the author or an admin can delete this note'}), 403
+        db.session.delete(n)
+        db.session.commit()
+        return jsonify({'deleted': True})
 
     @app.route('/community-directory')
     @login_required

@@ -63,3 +63,36 @@ def test_imported_notes_are_saved_and_editable(app, admin_client):
 
     assert admin_client.put(f'/api/contacts/{cid}', json={'notes': 'Follow up in May'}).status_code == 200
     assert admin_client.get(f'/api/contacts/{cid}').get_json()['notes'] == 'Follow up in May'
+
+
+def test_notes_are_added_not_overwritten(app, admin_client, standard_client):
+    cid = admin_client.post('/api/contacts', json={'first_name': 'Noted'}).get_json()['id']
+    assert admin_client.post(f'/api/contacts/{cid}/notes', json={'body': 'First from admin'}).status_code == 201
+    assert standard_client.post(f'/api/contacts/{cid}/notes', json={'body': 'Second from staff'}).status_code == 201
+    assert standard_client.post(f'/api/contacts/{cid}/notes', json={'body': '   '}).status_code == 400
+
+    notes = admin_client.get(f'/api/contacts/{cid}/notes').get_json()['notes']
+    assert [(n['author_name'], n['body']) for n in notes] == [
+        ('Standard Test', 'Second from staff'), ('Admin Test', 'First from admin')]
+    assert all(n['created_at'] for n in notes)
+
+
+def test_only_author_or_admin_can_delete_a_note(app, admin_client, standard_client):
+    cid = admin_client.post('/api/contacts', json={'first_name': 'Noted'}).get_json()['id']
+    admin_note = admin_client.post(f'/api/contacts/{cid}/notes', json={'body': 'admin'}).get_json()['id']
+    staff_note = standard_client.post(f'/api/contacts/{cid}/notes', json={'body': 'staff'}).get_json()['id']
+    assert standard_client.delete(f'/api/contact-notes/{admin_note}').status_code == 403
+    assert standard_client.delete(f'/api/contact-notes/{staff_note}').status_code == 200
+    assert admin_client.delete(f'/api/contact-notes/{admin_note}').status_code == 200
+    assert admin_client.get(f'/api/contacts/{cid}/notes').get_json()['notes'] == []
+
+
+def test_imported_note_listed_separately_and_purge_removes_notes(app, admin_client):
+    from models import ContactNote
+    cid = admin_client.post('/api/contacts', json={'first_name': 'Imp', 'notes': 'From the sheet'}).get_json()['id']
+    admin_client.post(f'/api/contacts/{cid}/notes', json={'body': 'added later'})
+    assert admin_client.get(f'/api/contacts/{cid}/notes').get_json()['imported'] == 'From the sheet'
+    admin_client.delete(f'/api/contacts/{cid}')
+    assert admin_client.delete(f'/api/contacts/{cid}/purge').status_code == 200
+    with app.app_context():
+        assert ContactNote.query.filter_by(contact_id=cid).count() == 0

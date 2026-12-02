@@ -609,11 +609,12 @@ async function showContactDetail(contact){
           </div>
           <div class="detail-notes contact-notes">
             <h4>Notes</h4>
-            <textarea id="detailNotes" rows="5" placeholder="Add notes about this contact"></textarea>
+            <textarea id="detailNotes" rows="3" placeholder="Add a note about this contact"></textarea>
             <div style="margin-top:6px;display:flex;gap:8px;align-items:center">
-              <button id="detailNotesSave" class="btn btn-primary" type="button" disabled><i class="fas fa-check"></i> Save notes</button>
+              <button id="detailNotesSave" class="btn btn-primary" type="button" disabled><i class="fas fa-plus"></i> Add note</button>
               <span id="detailNotesStatus" class="muted" style="font-size:12px"></span>
             </div>
+            <div id="detailNotesList" class="note-list"><span class="muted">Loading notes…</span></div>
           </div>
           ${activitySectionHtml()}
         </div>
@@ -632,36 +633,86 @@ async function showContactDetail(contact){
   }catch(e){ console.error(e) }
 }
 
-// Editable notes on the contact panel. Imported notes live in the same
-// field, so they show up here. The value is set through .value (not HTML)
-// so nothing in a note can inject markup.
+// Contact notes. Each "Add note" saves a separate note signed with the
+// user's name and the date, so notes from different people never overwrite
+// each other. A note that came in from an import is listed as "Imported".
+// All text goes in through textContent, so nothing in a note can inject markup.
+function noteDateLabel(iso){
+  if(!iso) return ''
+  const d = new Date(/[Z+]/.test(iso) ? iso : iso + 'Z')
+  return d.toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'})
+}
+
+function noteItem(author, dateText, body, onDelete){
+  const item = document.createElement('div')
+  item.className = 'note-item'
+  const head = document.createElement('div')
+  head.className = 'note-head'
+  const who = document.createElement('strong'); who.textContent = author
+  head.appendChild(who)
+  if(dateText){
+    const when = document.createElement('span'); when.className = 'muted'; when.textContent = ' · ' + dateText
+    head.appendChild(when)
+  }
+  if(onDelete){
+    const del = document.createElement('button')
+    del.type = 'button'; del.className = 'note-delete'; del.title = 'Delete this note'
+    del.innerHTML = '<i class="fas fa-trash"></i>'
+    del.addEventListener('click', onDelete)
+    head.appendChild(del)
+  }
+  const text = document.createElement('div')
+  text.className = 'note-body'; text.textContent = body
+  item.append(head, text)
+  return item
+}
+
+async function loadContactNotes(c){
+  const list = el('detailNotesList')
+  if(!list) return
+  try{
+    const res = await fetch(`/api/contacts/${encodeURIComponent(c.id)}/notes`)
+    if(!res.ok) throw new Error('load failed')
+    const j = await res.json()
+    list.innerHTML = ''
+    j.notes.forEach(n => {
+      const canDelete = n.user_id === window.CURRENT_USER_ID || window.IS_ADMIN
+      list.appendChild(noteItem(n.author_name, noteDateLabel(n.created_at), n.body, canDelete ? async ()=>{
+        if(!confirm('Delete this note?')) return
+        const r = await fetch(`/api/contact-notes/${n.id}`, {method:'DELETE'})
+        if(r.ok){ toast('Note deleted'); loadContactNotes(c) } else toast('Could not delete note', 'error')
+      } : null))
+    })
+    if(j.imported) list.appendChild(noteItem('Imported', '', j.imported.replace(/\|\|/g, ', '), null))
+    if(!j.notes.length && !j.imported) list.innerHTML = '<span class="muted">No notes yet.</span>'
+  }catch(e){
+    list.innerHTML = '<span class="muted">Could not load notes.</span>'
+  }
+}
+
 function bindContactNotes(c){
   const box = el('detailNotes'), btn = el('detailNotesSave'), status = el('detailNotesStatus')
   if(!box || !btn) return
-  let saved = c.notes || ''
-  box.value = saved
-  box.addEventListener('input', ()=>{
-    btn.disabled = box.value === saved
-    status.textContent = box.value === saved ? '' : 'Unsaved changes'
-  })
+  loadContactNotes(c)
+  box.addEventListener('input', ()=>{ btn.disabled = !box.value.trim(); status.textContent = '' })
   btn.addEventListener('click', async ()=>{
+    const body = box.value.trim()
+    if(!body) return
     btn.disabled = true
     status.textContent = 'Saving…'
-    const value = box.value.trim()
     try{
-      const res = await fetch('/api/contacts/' + encodeURIComponent(c.id), {
-        method:'PUT', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({notes: value || null}),
+      const res = await fetch(`/api/contacts/${encodeURIComponent(c.id)}/notes`, {
+        method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({body}),
       })
       if(!res.ok) throw new Error('save failed')
-      saved = box.value
-      c.notes = value || null
-      status.textContent = 'Saved'
-      toast('Notes saved')
+      box.value = ''
+      status.textContent = ''
+      toast('Note added')
+      loadContactNotes(c)
     }catch(e){
       btn.disabled = false
       status.textContent = 'Could not save'
-      toast('Could not save notes', 'error')
+      toast('Could not save note', 'error')
     }
   })
 }
@@ -1574,6 +1625,19 @@ function switchView(view, userInitiated){
 
 function bind(){
   el('searchBtn').addEventListener('click', ()=>{ state.q = el('searchInput').value.trim(); state.page = 1; search() })
+  // Little × in the search box: shows when there's text, clears it and
+  // re-runs the search with no text.
+  const searchClear = el('searchClearBtn')
+  if(searchClear){
+    const syncClear = ()=>{ searchClear.style.display = el('searchInput').value ? '' : 'none' }
+    el('searchInput').addEventListener('input', syncClear)
+    searchClear.addEventListener('click', ()=>{
+      el('searchInput').value = ''
+      syncClear()
+      el('searchInput').focus()
+      if(state.q){ state.q = ''; state.page = 1; search() }
+    })
+  }
   el('searchInput').addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ state.q = el('searchInput').value.trim(); state.page = 1; search() } })
 
   const viewPeopleBtn = el('viewPeopleBtn')

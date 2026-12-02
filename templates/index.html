@@ -206,7 +206,10 @@
         <div class="search-large">
           <div class="search-left">
             <label for="searchInput" class="sr-only">Search</label>
-            <input id="searchInput" aria-label="Search" placeholder="Search by Name, Organization, Title, or Email..." />
+            <div class="search-input-wrap">
+              <input id="searchInput" aria-label="Search" placeholder="Search by Name, Organization, Title, or Email..." />
+              <button id="searchClearBtn" class="search-clear-btn" type="button" title="Clear search" aria-label="Clear search" style="display:none;"><i class="fas fa-xmark"></i></button>
+            </div>
             <div class="view-toggle" role="group" aria-label="View">
               <button id="viewPeopleBtn" class="view-toggle-btn active" type="button"><i class="fas fa-address-book"></i> Contacts</button>
               <button id="viewOrgBtn" class="view-toggle-btn" type="button"><i class="fas fa-building"></i> Organizations</button>
@@ -507,6 +510,7 @@
   <!-- ═══════════════════════ SCRIPTS ═══════════════════════ -->
 
   <script>
+    window.CURRENT_USER_ID = {{ current_user.id }}
     window.SHOW_LANDING   = {{ 'true' if show_landing else 'false' }}
     window.IS_ADMIN       = {{ 'true' if current_user.is_admin else 'false' }}
     window.CAN_EXPORT     = {{ 'true' if (current_user.is_admin or current_user.can_export_contacts) else 'false' }}
@@ -538,6 +542,7 @@
   </script>
 
   <script src="/static/js/app.js"></script>
+  <script src="/static/js/modal-dismiss.js"></script>
 
   <script>
     (function(){

@@ -79,7 +79,7 @@ COLUMN_MAP = {
 CARRY_OVER = ('unsubscribed', 'unsubscribe_token', 'pipeline_stage', 'added')
 
 # Tables that point at contacts and that this script re-links itself.
-HANDLED_LINK_TABLES = ('activities', 'tasks', 'contact_favorites', 'groups')
+HANDLED_LINK_TABLES = ('activities', 'tasks', 'contact_notes', 'contact_favorites', 'groups')
 
 EMAIL_RE = re.compile(r'^[^@\s,;|<>()]+@[^@\s,;|<>()]+\.[A-Za-z]{2,}$')
 EXCEL_ERROR_RE = re.compile(r'#(REF!|ERROR!|N/A|VALUE!|NAME\?|DIV/0!|NULL!|NUM!)', re.I)
@@ -353,7 +353,7 @@ def table_counts(conn, t):
         n_groups, n_links = cc_group_counts(conn.execute(q).scalars().all())
         out['archived CC groups'] = n_groups
         out['archived CC group links'] = n_links
-    for name in ('activities', 'tasks'):
+    for name in ('activities', 'tasks', 'contact_notes'):
         if name in t:
             out[f'{name} (total)'] = count(conn, t[name])
             out[f'{name} linked to a contact'] = count(conn, t[name], t[name].c.contact_id.isnot(None))
@@ -404,7 +404,7 @@ def replace(conn, t, rows, other_links, source_name, keep_ids=frozenset()):
 
     # --- Detach everything that points at the old contacts ---------------
     linked = {}
-    for name in ('activities', 'tasks'):
+    for name in ('activities', 'tasks', 'contact_notes'):
         if name in t:
             tb = t[name]
             extra = [tb.c[col] for col in ('organization', 'notes') if col in tb.c]

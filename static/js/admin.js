@@ -309,3 +309,17 @@ window.addEventListener('load', ()=>{
     })
   })
 })
+
+// Clicking the dimmed background around the import preview closes it, like
+// Cancel. The press must start on the background, so selecting text inside
+// the box and letting go outside it doesn't close it.
+;(function(){
+  const modal = document.getElementById('previewModal')
+  if(!modal) return
+  let downOnBackdrop = false
+  modal.addEventListener('mousedown', e => { downOnBackdrop = e.target === modal })
+  modal.addEventListener('click', e => {
+    if(e.target === modal && downOnBackdrop) closePreview()
+    downOnBackdrop = false
+  })
+})()

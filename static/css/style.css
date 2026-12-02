@@ -171,6 +171,10 @@ main{padding:24px 0}
 }
 .search-left{flex:1}
 .search-left input{width:100%;padding:14px 22px;border-radius:999px;border:1px solid rgba(148,153,156,0.4);font-size:18px}
+.search-input-wrap{position:relative}
+.search-input-wrap input{padding-right:52px}
+.search-clear-btn{position:absolute;right:14px;top:50%;transform:translateY(-50%);width:28px;height:28px;border-radius:50%;border:0;background:rgba(148,153,156,0.18);color:#555;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:14px}
+.search-clear-btn:hover{background:rgba(173,3,4,0.12);color:var(--maroon)}
 .search-controls{margin-top:10px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 /* Splits filters (Tags/Counties/Follow-up/Favorites) from actions
    (Search/Export/AI Tools) into two visually distinct clusters instead
@@ -664,6 +668,12 @@ main{padding:24px 0}
 .detail-row a{color:var(--maroon);text-decoration:none}
 .detail-notes .notes{background:#fafafa;padding:8px;border-radius:8px;margin-top:6px;overflow-wrap:anywhere}
 .contact-notes{margin-top:14px}
+.note-list{margin-top:10px;display:flex;flex-direction:column;gap:8px}
+.note-item{background:#fafafa;border:1px solid rgba(148,153,156,0.2);border-radius:8px;padding:8px 10px}
+.note-head{display:flex;align-items:center;gap:2px;font-size:13px;margin-bottom:4px}
+.note-delete{margin-left:auto;border:0;background:transparent;color:#999;cursor:pointer;font-size:12px;padding:2px 4px}
+.note-delete:hover{color:#9b1c1c}
+.note-body{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
 .contact-notes textarea{width:100%;box-sizing:border-box;font:inherit;padding:8px;border:1px solid #ddd;border-radius:8px;resize:vertical;min-height:90px}
 .case-study-text{white-space:pre-wrap;line-height:1.5;color:var(--black);overflow-wrap:anywhere}
 .flag{padding:6px 8px;border-radius:8px;font-size:13px}

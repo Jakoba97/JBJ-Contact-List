@@ -294,6 +294,30 @@ class Activity(db.Model):
         }
 
 
+class ContactNote(db.Model):
+    """One note added on a contact's page. Each save is its own row (with
+    who wrote it and when), so people adding notes never overwrite each
+    other. Notes that came in from an import stay in Contact.notes."""
+    __tablename__ = 'contact_notes'
+
+    id = db.Column(db.Integer, primary_key=True)
+    contact_id = db.Column(db.Integer, db.ForeignKey('contacts.id'), nullable=True, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    author_name = db.Column(db.String(128), nullable=False)
+    body = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'contact_id': self.contact_id,
+            'user_id': self.user_id,
+            'author_name': self.author_name,
+            'body': self.body,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
 class CaseStudy(db.Model):
     """A past-project writeup (challenge/solution/results) staff can browse
     or reference when prepping outreach. Add/edit/delete is admin-only --
