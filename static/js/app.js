@@ -123,7 +123,7 @@ console.debug('app.js loaded')
 // before opening one keeps only one open at a time. (Tags/Counties live
 // permanently in the sidebar in this layout, not as popovers.)
 function closeOtherFilterMenus(exceptId){
-  ;['exportMenu', 'toolsMenu', 'filterMenu'].forEach(id => {
+  ;['exportMenu', 'toolsMenu', 'filterMenu', 'filterChoiceMenu'].forEach(id => {
     if(id === exceptId) return
     const m = el(id)
     if(m) m.style.display = 'none'
@@ -252,18 +252,43 @@ function updateFilterCountBadge(){
   badge.style.display = count ? '' : 'none'
 }
 
+// The Filters button first opens a short menu (like Excel's Sort & Filter):
+// "Filter…" opens the full filter panel, "Clear Filters" resets everything
+// and is greyed out when no filter is on.
 function bindFilterMenu(){
   const btn = el('filterMenuBtn')
   const menu = el('filterMenu')
+  const choice = el('filterChoiceMenu')
   if(!btn || !menu) return
+  const clearChoice = el('filterChoiceClear')
   btn.addEventListener('click', (e)=>{
     e.stopPropagation()
-    const opening = menu.style.display === 'none'
-    closeOtherFilterMenus('filterMenu')
-    menu.style.display = opening ? '' : 'none'
+    if(!choice){
+      const opening = menu.style.display === 'none'
+      closeOtherFilterMenus('filterMenu')
+      menu.style.display = opening ? '' : 'none'
+      return
+    }
+    const opening = choice.style.display === 'none' && menu.style.display === 'none'
+    closeOtherFilterMenus()
+    if(opening){
+      if(clearChoice) clearChoice.disabled = activeFilterCount() === 0
+      choice.style.display = ''
+    }
   })
   menu.addEventListener('click', (e)=> e.stopPropagation())
-  document.addEventListener('click', ()=>{ menu.style.display = 'none' })
+  if(choice) choice.addEventListener('click', (e)=> e.stopPropagation())
+  document.addEventListener('click', ()=>{ menu.style.display = 'none'; if(choice) choice.style.display = 'none' })
+  const filterChoice = el('filterChoiceFilter')
+  if(filterChoice) filterChoice.addEventListener('click', ()=>{
+    choice.style.display = 'none'
+    menu.style.display = ''
+  })
+  if(clearChoice) clearChoice.addEventListener('click', ()=>{
+    choice.style.display = 'none'
+    clearAllFilters()
+    toast('Filters cleared')
+  })
 
   const applyBtn = el('applyFiltersBtn')
   if(applyBtn) applyBtn.addEventListener('click', ()=>{
@@ -274,7 +299,11 @@ function bindFilterMenu(){
   })
 
   const clearBtn = el('clearFiltersBtn')
-  if(clearBtn) clearBtn.addEventListener('click', ()=>{
+  if(clearBtn) clearBtn.addEventListener('click', clearAllFilters)
+}
+
+function clearAllFilters(){
+  {
     state.tags = []; state.counties = []; state.industries = []; state.followup = ''; state.favoritesOnly = false
     const favCb = el('favoritesOnlyCheckbox'); if(favCb) favCb.checked = false
     const allRadio = document.querySelector('input[name=followupRadio][value=""]'); if(allRadio) allRadio.checked = true
@@ -282,7 +311,7 @@ function bindFilterMenu(){
     updateFilterCountBadge()
     state.page = 1
     search()
-  })
+  }
 }
 
 async function fetchStats(){
@@ -556,7 +585,7 @@ async function showContactDetail(contact){
           <div class="detail-row"><strong>Email:</strong> ${c.email? `<a href="mailto:${c.email}">${c.email}</a>` : '<span class="muted">No email</span>'}</div>
           <div class="detail-row"><strong>Phone:</strong> ${c.phone_office? `<a href="tel:${c.phone_office}">${c.phone_office}</a>` : (c.phone_cell? `<a href="tel:${c.phone_cell}">${c.phone_cell}</a>` : '<span class="muted">No phone</span>')}</div>
           <div class="detail-row"><strong>County:</strong> ${c.county || '<span class="muted">Unknown</span>'}</div>
-          <div class="detail-row"><strong>Tag:</strong> ${c.tag ? pillHtml(c.tag,'small') : '<span class="muted">No tag assigned</span>'}</div>
+          <div class="detail-row"><strong>Tag:</strong> ${c.tag ? String(c.tag).split(',').map(t=>t.trim()).filter(Boolean).map(t=>pillHtml(escHtml(t),'small')).join(' ') : '<span class="muted">No tag assigned</span>'}</div>
           ${(()=>{
             const lists = c.lists||[]
             if(!lists.length) return ''
@@ -578,6 +607,14 @@ async function showContactDetail(contact){
             ${window.CAN_EXPORT ? `<a id="detailExport" class="btn" href="/api/export?id=${encodeURIComponent(c.id||'')}"><i class="fas fa-download"></i> Export</a>` : ''}
             ${window.IS_ADMIN ? '<button id="detailDeleteBtn" class="btn" style="color:#9b1c1c;"><i class="fas fa-trash"></i> Delete</button>' : ''}
           </div>
+          <div class="detail-notes contact-notes">
+            <h4>Notes</h4>
+            <textarea id="detailNotes" rows="5" placeholder="Add notes about this contact"></textarea>
+            <div style="margin-top:6px;display:flex;gap:8px;align-items:center">
+              <button id="detailNotesSave" class="btn btn-primary" type="button" disabled><i class="fas fa-check"></i> Save notes</button>
+              <span id="detailNotesStatus" class="muted" style="font-size:12px"></span>
+            </div>
+          </div>
           ${activitySectionHtml()}
         </div>
       </div>
@@ -585,6 +622,7 @@ async function showContactDetail(contact){
     const modal = el('profileModal')
     if(modal){ modal.style.display = ''; modal.classList.remove('group-modal') }
     panel.scrollTop = 0
+    bindContactNotes(c)
     const edit = el('detailEditBtn'); if(edit) edit.addEventListener('click', ()=> openProfile(c.id))
     const favBtn = el('detailFavoriteBtn'); if(favBtn) favBtn.addEventListener('click', ()=> toggleFavorite(c, favBtn))
     const deleteBtn = el('detailDeleteBtn'); if(deleteBtn) deleteBtn.addEventListener('click', ()=> deleteContact(c))
@@ -592,6 +630,40 @@ async function showContactDetail(contact){
     loadActivitySection(activityContainer, 'contact', c.id)
     bindActivityForm(activityContainer, 'contact', c.id)
   }catch(e){ console.error(e) }
+}
+
+// Editable notes on the contact panel. Imported notes live in the same
+// field, so they show up here. The value is set through .value (not HTML)
+// so nothing in a note can inject markup.
+function bindContactNotes(c){
+  const box = el('detailNotes'), btn = el('detailNotesSave'), status = el('detailNotesStatus')
+  if(!box || !btn) return
+  let saved = c.notes || ''
+  box.value = saved
+  box.addEventListener('input', ()=>{
+    btn.disabled = box.value === saved
+    status.textContent = box.value === saved ? '' : 'Unsaved changes'
+  })
+  btn.addEventListener('click', async ()=>{
+    btn.disabled = true
+    status.textContent = 'Saving…'
+    const value = box.value.trim()
+    try{
+      const res = await fetch('/api/contacts/' + encodeURIComponent(c.id), {
+        method:'PUT', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({notes: value || null}),
+      })
+      if(!res.ok) throw new Error('save failed')
+      saved = box.value
+      c.notes = value || null
+      status.textContent = 'Saved'
+      toast('Notes saved')
+    }catch(e){
+      btn.disabled = false
+      status.textContent = 'Could not save'
+      toast('Could not save notes', 'error')
+    }
+  })
 }
 
 // Org-level detail: full contact list (each clickable into their own detail
@@ -2053,8 +2125,11 @@ window.addEventListener('load', async ()=>{
     const view = window.location.hash === '#search_roles' ? 'organizations'
       : window.location.hash === '#groups' ? 'groups' : 'people'
     showSearch(false, true, view)
-  } else {
+  } else if(window.SHOW_LANDING){
     showHome(false)
+  } else {
+    showSearch(false, true, 'people')
+    history.replaceState({page:'search'}, '', '#search')
   }
 })
 
@@ -2101,8 +2176,7 @@ window.addEventListener('popstate', ()=>{
   const hash = window.location.hash
   if(hash === '#search_roles'){ showSearch(false,false,'organizations') }
   else if(hash === '#groups'){ showSearch(false,false,'groups') }
-  else if(hash === '#search'){ showSearch(false,false,'people') }
-  else showHome(false)
+  else showSearch(false,false,'people')   // the welcome screen is only for right after sign-in
 })
 
 // Hash-based navigation & DOMContentLoaded init — Kadin Lee-Smith

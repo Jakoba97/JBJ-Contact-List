@@ -25,12 +25,6 @@
     </div>
 
     <ul class="toolbar-nav-list">
-      <li>
-        <button class="toolbar-nav-link" id="backHomeBtn" title="Home">
-          <i class="fas fa-house"></i>
-          <span class="toolbar-label">Home</span>
-        </button>
-      </li>
       <li class="toolbar-nav-active">
         <a href="#search" class="toolbar-nav-link" title="Contacts">
           <i class="fas fa-address-book"></i>
@@ -223,7 +217,11 @@
                 <button id="searchBtn" class="btn btn-primary"><i class="fas fa-magnifying-glass"></i> Search</button>
                 <button id="newGroupBtn" class="btn btn-primary" type="button" style="display:none;"><i class="fas fa-plus"></i> New Group</button>
                 <div class="export-wrap" id="filterMenuWrap">
-                  <button id="filterMenuBtn" class="btn"><i class="fas fa-filter"></i> Filters <span id="filterCountBadge" class="filter-count-badge" style="display:none;"></span></button>
+                  <button id="filterMenuBtn" class="btn"><i class="fas fa-filter"></i> Filters <span id="filterCountBadge" class="filter-count-badge" style="display:none;"></span> <i class="fas fa-chevron-down" style="font-size:11px;"></i></button>
+                  <div id="filterChoiceMenu" class="export-menu" style="display:none;">
+                    <button id="filterChoiceFilter" class="export-menu-item" type="button"><i class="fas fa-filter"></i> Filter&hellip;</button>
+                    <button id="filterChoiceClear" class="export-menu-item" type="button"><i class="fas fa-filter-circle-xmark"></i> Clear Filters</button>
+                  </div>
                   <div id="filterMenu" class="export-menu filter-menu-panel" style="display:none;">
                     <div class="filter-section">
                       <h4>Tags <span id="tagFilterLabel" class="muted"></span></h4>
@@ -509,6 +507,7 @@
   <!-- ═══════════════════════ SCRIPTS ═══════════════════════ -->
 
   <script>
+    window.SHOW_LANDING   = {{ 'true' if show_landing else 'false' }}
     window.IS_ADMIN       = {{ 'true' if current_user.is_admin else 'false' }}
     window.CAN_EXPORT     = {{ 'true' if (current_user.is_admin or current_user.can_export_contacts) else 'false' }}
     window.CAN_DRAFT      = {{ 'true' if (current_user.is_admin or current_user.can_draft_email) else 'false' }}

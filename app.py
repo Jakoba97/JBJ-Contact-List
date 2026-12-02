@@ -14,7 +14,7 @@ import uuid as uuid_mod         # generates unique random IDs (like "a3f9b2c1-..
 from urllib.parse import unquote  # turns "%20" back into spaces in organization names taken from the URL
 from datetime import date, datetime, timedelta  # tools for working with dates and times (today's date, adding 7 days, etc.)
 from dotenv import load_dotenv  # reads your .env file so the app can see your API keys and secrets
-from flask import Flask, request, jsonify, send_file, render_template, redirect, url_for, abort  # Flask is the web framework powering this site; these are its main tools for handling web requests
+from flask import Flask, request, jsonify, send_file, render_template, redirect, url_for, abort, session  # Flask is the web framework powering this site; these are its main tools for handling web requests
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user  # handles user login sessions (who is logged in, logging in/out, protecting pages that require a login)
 from flask_limiter import Limiter                # rate-limiting tool that blocks someone making too many requests too fast (e.g. brute-force login attempts)
 from flask_limiter.util import get_remote_address  # helper that identifies a visitor by their IP address so rate limiting knows who to track
@@ -26,7 +26,7 @@ from utils import (              # imports helper functions from utils.py for ha
     read_uploaded_file, clean_dataframe, clean_outreach_orgs,  # read an uploaded file, clean its data, and clean org import data
     looks_like_contacts_sheet, looks_like_orgs_sheet,          # detect whether an uploaded spreadsheet contains contacts or organizations
 )
-from sqlalchemy import or_, and_, func  # database query helpers: or_=match A or B, and_=match A and B, func=run DB functions like COUNT()
+from sqlalchemy import or_, and_, func, false  # database query helpers: or_=match A or B, and_=match A and B, func=run DB functions like COUNT()
 
 load_dotenv()  # actually reads the .env file right now - without this call, API keys stay invisible to the app
 
@@ -66,6 +66,11 @@ def parse_multi_param(name):
     if not raw:          # if nothing was passed, return an empty list (no filter applied)
         return []
     return [v.strip() for v in raw.split(',') if v.strip()]  # splits "Dallas,Tarrant" into ["Dallas", "Tarrant"], trimming spaces
+
+
+def split_tag_values(tag):
+    """Split a stored Contact.tag ("Chamber, Clergy") into its individual values."""
+    return [v.strip() for v in str(tag or '').split(',') if v.strip()]
 
 
 def split_multi(value):
@@ -153,7 +158,12 @@ def filtered_contacts_query(q=None, tag=None, county=None, contact_id=None, grou
     if tag:                                                    # if a People category filter (tag) is selected...
         tags = split_multi(tag)                                # split it into a list (e.g. "Chamber,Clergy" → ["Chamber","Clergy"])
         if tags:
-            query = query.filter(Contact.tag.in_(tags))        # only return contacts whose tag matches one of the selected values
+            # Imported tags can hold several values in one field ("Chamber, Clergy").
+            # Match a contact when any of its comma-separated values is selected.
+            wanted = {t.lower() for t in tags}
+            stored = [t for (t,) in db.session.query(Contact.tag).distinct().all() if t]
+            matching = [t for t in stored if wanted & {v.lower() for v in split_tag_values(t)}]
+            query = query.filter(Contact.tag.in_(matching) if matching else false())
     if org_tag:                                                # if an Organizations category filter is selected...
         org_tags = split_multi(org_tag)                        # split the org tags into a list
         org_names = [o[0].lower() for o in db.session.query(OutreachOrg.organization).filter(OutreachOrg.tag.in_(org_tags)).all() if o[0]]  # look up which organization names belong to those org tags
@@ -990,6 +1000,7 @@ def create_app(config_class=Config):
                 db.session.add(event)
                 db.session.commit()
                 login_user(user, remember=True)             # log the user in and remember them across browser sessions
+                session['show_landing'] = True              # show the welcome screen once, right after signing in
                 next_path = request.args.get('next')        # check if they were trying to visit a specific page before being redirected to login
                 return redirect(next_path or url_for('index'))  # send them where they were going, or to the home page
             else:                                           # wrong username or password...
@@ -1025,7 +1036,9 @@ def create_app(config_class=Config):
     @app.route('/')
     def index():
         # Serve single-page frontend
-        return render_template('index.html')                # serve the main application HTML page
+        # The welcome screen shows only on the first page load after signing
+        # in; any other visit (Back, Main Hub links) opens the contacts list.
+        return render_template('index.html', show_landing=session.pop('show_landing', False))
 
     @app.route('/profile/<int:contact_id>')
     def profile(contact_id):
@@ -1966,8 +1979,13 @@ def create_app(config_class=Config):
 
     @app.route('/api/tags', methods=['GET'])
     def tags():
-        tags = [t[0] for t in db.session.query(Contact.tag).distinct().all()]
-        return jsonify(sorted([t for t in tags if t]))
+        # Each comma-separated value is its own option (imports can put
+        # several in one field); duplicates differing only in case collapse.
+        seen = {}
+        for (t,) in db.session.query(Contact.tag).distinct().all():
+            for v in split_tag_values(t):
+                seen.setdefault(v.lower(), v)
+        return jsonify(sorted(seen.values(), key=str.lower))
 
     @app.route('/api/contact-organizations', methods=['GET'])
     def contact_organizations():

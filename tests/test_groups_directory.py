@@ -88,3 +88,11 @@ def test_archived_page_admin_only_and_read_only(app, admin_client, standard_clie
     assert 'Old CC List' in page and 'read only' in page
     assert 'id="gdEditBtn"' not in page and 'id="gdAddInput"' not in page and 'xs gd-remove' not in page
     assert admin_client.get('/archived-groups/0000000000000000').status_code == 404
+
+
+def test_welcome_screen_only_right_after_login(app, admin_id):
+    c = app.test_client()
+    c.post('/login', data={'username': 'admin@test.com', 'password': 'adminpassword123'})
+    assert b'window.SHOW_LANDING   = true' in c.get('/').data
+    # Coming back later (Back button, Main Hub link) opens the contacts list.
+    assert b'window.SHOW_LANDING   = false' in c.get('/').data
