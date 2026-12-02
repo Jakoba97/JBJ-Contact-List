@@ -1,3 +1,4 @@
+from districts import normalize_district
 import re
 import json
 from datetime import datetime
@@ -83,6 +84,7 @@ def clean_dataframe(df: pd.DataFrame, default_org: str = None) -> list:
     archived_cc_col     = pick('archived constant contact', 'archived_constant_contact')
     tag_col             = pick('tag')
     county_col          = pick('county')
+    district_col        = pick('district')
     title_col           = pick('role / title', 'role/title', 'title', 'position')
     # Phone columns use explicit full names BEFORE generic 'phone' so
     # PhonePersonal and PhoneWork don't get swapped by substring matching.
@@ -147,6 +149,7 @@ def clean_dataframe(df: pd.DataFrame, default_org: str = None) -> list:
         suffix         = get_raw(suffix_col)                          if suffix_col         else None
         email_secondary = get_raw(email_secondary_col)                if email_secondary_col else None
         industry       = get_raw(industry_col)                        if industry_col       else None
+        district       = normalize_district(get_raw(district_col))    if district_col       else None
         email_status   = get_raw(email_status_col)                    if email_status_col   else None
         street         = get_raw(street_col)                          if street_col         else None
         city           = get_raw(city_col)                            if city_col           else None
@@ -185,6 +188,7 @@ def clean_dataframe(df: pd.DataFrame, default_org: str = None) -> list:
             'archived_constant_contact': archived_cc,
             'tag': tag,
             'county': county,
+            'district': district,
             'notes': notes,
             'salutation': salutation,
             'middle_initial': middle_initial,

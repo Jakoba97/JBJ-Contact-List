@@ -20,6 +20,7 @@ from flask_limiter import Limiter                # rate-limiting tool that block
 from flask_limiter.util import get_remote_address  # helper that identifies a visitor by their IP address so rate limiting knows who to track
 from config import Config       # imports your app's settings (database URL, secret key, etc.) from config.py
 from db import db               # your database connection - all contacts, users, emails, etc. are stored and retrieved through this
+from districts import DISTRICT_OPTIONS, DISTRICT_CATEGORY, normalize_district
 from models import Contact, OutreachOrg, Activity, User, AuditLog, CaseStudy, Task, Group, LoginEvent, ContactFavorite, ContactNote  # imports every database table - each word is one type of record the app can store
 from schemas import ContactSchema  # defines rules for formatting contact data when sending it to the browser as JSON
 from utils import (              # imports helper functions from utils.py for handling file uploads and data cleanup
@@ -66,6 +67,28 @@ def parse_multi_param(name):
     if not raw:          # if nothing was passed, return an empty list (no filter applied)
         return []
     return [v.strip() for v in raw.split(',') if v.strip()]  # splits "Dallas,Tarrant" into ["Dallas", "Tarrant"], trimming spaces
+
+
+def org_members_clause(names_lower):
+    """Contacts that belong to any of these organizations (lowercased names):
+    their company is the organization, or their council district is (each
+    district is an organization under Community Stakeholders)."""
+    return or_(func.lower(Contact.organization).in_(names_lower),
+               func.lower(Contact.district).in_(names_lower))
+
+
+def _seed_district_orgs():
+    """Make sure every council district has its organization under
+    Community Stakeholders (matched by name, so renamed/moved ones aren't
+    duplicated)."""
+    existing = {(o or '').lower() for (o,) in db.session.query(OutreachOrg.organization).all()}
+    added = False
+    for name in DISTRICT_OPTIONS:
+        if name.lower() not in existing:
+            db.session.add(OutreachOrg(tag=DISTRICT_CATEGORY, organization=name))
+            added = True
+    if added:
+        db.session.commit()
 
 
 def split_tag_values(tag):
@@ -117,7 +140,7 @@ def contact_incomplete_clause():
     return and_(no_email, no_phone)  # a contact is "incomplete" only when email AND all phones are missing
 
 
-def filtered_contacts_query(q=None, tag=None, county=None, contact_id=None, group_id=None, org_tag=None, organization=None, industry=None, followup=None, favorites_only=False, incomplete_only=False, show_deleted=False):
+def filtered_contacts_query(q=None, tag=None, county=None, contact_id=None, group_id=None, org_tag=None, organization=None, industry=None, followup=None, favorites_only=False, incomplete_only=False, show_deleted=False, district=None):
     """Shared filter logic for /api/contacts and the export endpoints, so
     exports always match what's currently shown on screen.
 
@@ -169,11 +192,15 @@ def filtered_contacts_query(q=None, tag=None, county=None, contact_id=None, grou
         org_names = [o[0].lower() for o in db.session.query(OutreachOrg.organization).filter(OutreachOrg.tag.in_(org_tags)).all() if o[0]]  # look up which organization names belong to those org tags
         if not org_names:                                      # if no organizations match those tags, return zero results
             return query.filter(False)
-        query = query.filter(func.lower(Contact.organization).in_(org_names))  # only keep contacts whose organization is in that list
+        query = query.filter(org_members_clause(org_names))   # only keep contacts in one of those organizations (by company or district)
     if organization:                                           # if one or more specific organization names are selected...
         orgs = [o.lower() for o in split_multi(organization)]  # split into a list and lowercase for case-insensitive matching
         if orgs:
-            query = query.filter(func.lower(Contact.organization).in_(orgs))  # only keep contacts at one of those organizations
+            query = query.filter(org_members_clause(orgs))    # only keep contacts in one of those organizations (by company or district)
+    if district:                                               # if one or more council districts are selected...
+        districts = split_multi(district)
+        if districts:
+            query = query.filter(Contact.district.in_(districts))
     if industry:                                               # if one or more industries are selected...
         industries = split_multi(industry)                     # split into a list
         if industries:
@@ -567,7 +594,7 @@ def _seed_demo_contacts():
 _SHEET_FIELDS = [                        # the list of contact fields that can be updated when syncing from a spreadsheet
     'first_name', 'last_name', 'organization', 'title',
     'phone_office', 'phone_cell', 'phone_personal', 'phone_misc',
-    'active', 'county', 'notes', 'tag', 'industry', 'email_status',
+    'active', 'county', 'district', 'notes', 'tag', 'industry', 'email_status',
     'salutation', 'middle_initial', 'suffix', 'email_secondary',
     'street', 'city', 'state', 'zip_code', 'website',
     'duns_number', 'b2gnow_vendor_number', 'cmbl_status',
@@ -677,6 +704,7 @@ def _import_contacts(df, result, archive_missing=False, add_to_crm=True, touched
                 lists=row.get('lists') or [],
                 archived_constant_contact=row.get('archived_constant_contact') or [],
                 county=row.get('county') or None,
+                district=row.get('district') or None,
                 notes=row.get('notes') or None,
                 industry=row.get('industry') or None,
                 email_status=row.get('email_status') or None,
@@ -929,6 +957,8 @@ def create_app(config_class=Config):
             # column exists just fails safely into the except, same as the
             # DROP COLUMN above.
             "ALTER TABLE contacts ADD COLUMN archived_constant_contact JSON",
+            "ALTER TABLE contacts ADD COLUMN district VARCHAR(64)",
+            "CREATE INDEX IF NOT EXISTS ix_contacts_district ON contacts (district)",
         ]:
             try:
                 db.session.execute(db.text(stmt))    # run each ALTER TABLE statement
@@ -937,6 +967,7 @@ def create_app(config_class=Config):
                 db.session.rollback()                # if the column already exists (or is already gone), this will fail safely - just roll back and continue
         _bootstrap_admin_user()                      # create the first admin account from .env if no users exist yet
         _seed_civic_orgs()                           # seed Dallas civic orgs into the outreach org table if not already there
+        _seed_district_orgs()                        # one Community Stakeholders org per council district
         _seed_demo_contacts()                        # auto-seed fake contacts on first boot if DB is empty (portfolio demo)
 
     contact_schema = ContactSchema()                 # schema for serializing a single contact to JSON
@@ -1658,6 +1689,7 @@ def create_app(config_class=Config):
         county = parse_multi_param('county')
         organization = parse_multi_param('organization')
         industry = parse_multi_param('industry')
+        district = parse_multi_param('district')
         followup = request.args.get('followup', type=str)
         favorites_only = request.args.get('favorites_only', type=str) in ('1', 'true', 'True')
         incomplete_only = request.args.get('incomplete_only', type=str) in ('1', 'true', 'True')
@@ -1665,7 +1697,7 @@ def create_app(config_class=Config):
         page = request.args.get('page', default=1, type=int)
         limit = request.args.get('limit', default=25, type=int)
 
-        query = filtered_contacts_query(q=q, tag=tag, county=county, organization=organization, industry=industry, followup=followup, favorites_only=favorites_only, incomplete_only=incomplete_only, show_deleted=show_deleted)
+        query = filtered_contacts_query(q=q, tag=tag, county=county, organization=organization, industry=industry, followup=followup, favorites_only=favorites_only, incomplete_only=incomplete_only, show_deleted=show_deleted, district=district)
 
         total = query.count()
         results = query.order_by(func.lower(Contact.first_name), func.lower(Contact.last_name)).offset((page - 1) * limit).limit(limit).all()
@@ -1724,7 +1756,9 @@ def create_app(config_class=Config):
         changes = {}
         if 'email' in data and new_email != c.email:
             changes['email'] = {'old': c.email, 'new': new_email}
-        for field in ['first_name','last_name','organization','title','phone_office','phone_cell','active','county','notes','tag','industry']:
+        if 'district' in data:
+            data['district'] = normalize_district(data.get('district'))
+        for field in ['first_name','last_name','organization','title','phone_office','phone_cell','active','county','district','notes','tag','industry']:
             if field in data:
                 old = getattr(c, field)
                 new = data.get(field)
@@ -1835,6 +1869,7 @@ def create_app(config_class=Config):
             organization=data.get('organization') or None,
             title=data.get('title') or None,
             industry=data.get('industry') or None,
+            district=normalize_district(data.get('district')),
             phone_office=data.get('phone_office') or None,
             phone_cell=data.get('phone_cell') or None,
             active=data.get('active') or None,
@@ -1936,7 +1971,7 @@ def create_app(config_class=Config):
         # contacts matched. Locally it's already decoded and unquote is a no-op.
         org_name = unquote(org_name)
         contacts = Contact.query.filter(
-            func.lower(Contact.organization) == org_name.lower(),
+            org_members_clause([org_name.lower()]),
             Contact.deleted_at.is_(None)
         ).order_by(Contact.last_name, Contact.first_name).all()
         outreach = OutreachOrg.query.filter(
@@ -2008,6 +2043,10 @@ def create_app(config_class=Config):
             'by_tag': {k if k else '': v for k, v in per_tag},
             'by_county': {k if k else '': v for k, v in per_county}
         })
+
+    @app.route('/api/districts', methods=['GET'])
+    def districts():
+        return jsonify(DISTRICT_OPTIONS)
 
     @app.route('/api/tags', methods=['GET'])
     def tags():
@@ -2104,9 +2143,11 @@ def create_app(config_class=Config):
             contacts_query = contacts_query.filter(county_clause)
         contacts_by_org = {}
         for c in contacts_query.order_by(Contact.first_name, Contact.last_name).all():
-            if not c.organization:
-                continue
-            contacts_by_org.setdefault(c.organization.lower(), []).append(c)
+            # A contact counts toward its company's organization and, if it
+            # has one, its council district's organization.
+            keys = {k.lower() for k in (c.organization, c.district) if k}
+            for k in keys:
+                contacts_by_org.setdefault(k, []).append(c)
 
         items = []
         for org_row in rows:
@@ -2575,12 +2616,13 @@ def create_app(config_class=Config):
         org_tag = parse_multi_param('org_tag')
         organization = parse_multi_param('organization')
         industry = parse_multi_param('industry')
+        district = parse_multi_param('district')
         county = parse_multi_param('county')
         followup = request.args.get('followup', type=str)
         favorites_only = request.args.get('favorites_only', type=str) in ('1', 'true', 'True')
         contact_id = request.args.get('id', type=int)
         group_id = request.args.get('group_id', type=int)
-        rows = filtered_contacts_query(q=q, tag=tag, org_tag=org_tag, organization=organization, industry=industry, county=county, contact_id=contact_id, group_id=group_id, followup=followup, favorites_only=favorites_only).order_by(func.lower(Contact.first_name), func.lower(Contact.last_name)).all()
+        rows = filtered_contacts_query(q=q, tag=tag, org_tag=org_tag, organization=organization, industry=industry, county=county, contact_id=contact_id, group_id=group_id, followup=followup, favorites_only=favorites_only, district=district).order_by(func.lower(Contact.first_name), func.lower(Contact.last_name)).all()
 
         # stream CSV
         si = io.StringIO()
@@ -2608,11 +2650,12 @@ def create_app(config_class=Config):
         org_tag = parse_multi_param('org_tag')
         organization = parse_multi_param('organization')
         industry = parse_multi_param('industry')
+        district = parse_multi_param('district')
         county = parse_multi_param('county')
         followup = request.args.get('followup', type=str)
         favorites_only = request.args.get('favorites_only', type=str) in ('1', 'true', 'True')
         group_id = request.args.get('group_id', type=int)
-        rows = filtered_contacts_query(q=q, tag=tag, org_tag=org_tag, organization=organization, industry=industry, county=county, group_id=group_id, followup=followup, favorites_only=favorites_only).all()
+        rows = filtered_contacts_query(q=q, tag=tag, org_tag=org_tag, organization=organization, industry=industry, county=county, group_id=group_id, followup=followup, favorites_only=favorites_only, district=district).all()
 
         emails = []
         seen = set()
@@ -2640,11 +2683,12 @@ def create_app(config_class=Config):
         org_tag = parse_multi_param('org_tag')
         organization = parse_multi_param('organization')
         industry = parse_multi_param('industry')
+        district = parse_multi_param('district')
         county = parse_multi_param('county')
         followup = request.args.get('followup', type=str)
         favorites_only = request.args.get('favorites_only', type=str) in ('1', 'true', 'True')
         group_id = request.args.get('group_id', type=int)
-        rows = filtered_contacts_query(q=q, tag=tag, org_tag=org_tag, organization=organization, industry=industry, county=county, group_id=group_id, followup=followup, favorites_only=favorites_only).order_by(Contact.organization, Contact.last_name).all()
+        rows = filtered_contacts_query(q=q, tag=tag, org_tag=org_tag, organization=organization, industry=industry, county=county, group_id=group_id, followup=followup, favorites_only=favorites_only, district=district).order_by(Contact.organization, Contact.last_name).all()
 
         group = Group.query.get(group_id) if group_id else None
         doc = Document()

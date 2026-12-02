@@ -16,6 +16,7 @@ class ContactSchema(Schema):
     lists = fields.List(fields.Str())
     archived_constant_contact = fields.List(fields.Str())
     county = fields.Str(allow_none=True)
+    district = fields.Str(allow_none=True)
     industry = fields.Str(allow_none=True)
     notes = fields.Str(allow_none=True)
     data_complete = fields.Bool()

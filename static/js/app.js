@@ -15,13 +15,22 @@ const API = {
   archivedGroups: '/api/archived-groups',
 }
 
-let state = { page: 1, limit: 25, q: '', tags: [], counties: [], industries: [], followup: '', favoritesOnly: false, total: 0, view: 'people', selectedKey: null, showDeleted: false }
+let state = { page: 1, limit: 25, q: '', tags: [], counties: [], industries: [], districts: [], followup: '', favoritesOnly: false, total: 0, view: 'people', selectedKey: null, showDeleted: false }
 
 // Contacts checked via the group-select button in the People table, for
 // the "select several, add them all to a group" bulk action. Persists
 // across pagination/search so a multi-page selection survives -- cleared
 // only by the Clear button or a successful add-to-group.
 let selectedForGroup = new Set()
+
+// City council districts (same list as districts.py on the server). Each one
+// is also an organization under Community Stakeholders.
+const DISTRICT_OPTIONS = [
+  ...Array.from({length:10}, (_, i) => `Fort Worth D${i+2}`),
+  ...Array.from({length:14}, (_, i) => `Dallas D${i+1}`),
+  ...Array.from({length:10}, (_, i) => `Austin D${i+1}`),
+  ...'ABCDEFGHIJK'.split('').map(ch => `Houston D${ch}`),
+]
 
 // Approved industry list for the Add/Edit Contact form's Industry dropdown.
 const INDUSTRY_OPTIONS = [
@@ -239,8 +248,40 @@ function populateIndustryFilterMenu(){
   updateIndustryFilterLabel()
 }
 
+function updateDistrictFilterLabel(){
+  const label = el('districtFilterLabel')
+  if(!label) return
+  label.textContent = state.districts.length ? `(${state.districts.length} selected)` : ''
+}
+
+// District filter: People view only, like Industry. Grouped by city.
+function populateDistrictFilterMenu(){
+  const menu = el('districtFilterMenu')
+  if(!menu) return
+  const cities = ['Fort Worth', 'Dallas', 'Austin', 'Houston']
+  menu.innerHTML = cities.map(city => `
+    <div class="filter-subhead">${city}</div>
+    ${DISTRICT_OPTIONS.filter(d => d.startsWith(city + ' ')).map(name => `
+      <label class="filter-option">
+        <input type="checkbox" value="${name}" ${state.districts.includes(name) ? 'checked' : ''}>
+        <span>${name}</span>
+      </label>`).join('')}
+  `).join('')
+  menu.querySelectorAll('input[type=checkbox]').forEach(cb => {
+    cb.addEventListener('change', ()=>{
+      if(cb.checked){
+        if(!state.districts.includes(cb.value)) state.districts.push(cb.value)
+      } else {
+        state.districts = state.districts.filter(d => d !== cb.value)
+      }
+      updateDistrictFilterLabel()
+    })
+  })
+  updateDistrictFilterLabel()
+}
+
 function activeFilterCount(){
-  return state.tags.length + state.counties.length + state.industries.length
+  return state.tags.length + state.counties.length + state.industries.length + state.districts.length
     + (state.followup ? 1 : 0) + (state.favoritesOnly ? 1 : 0)
 }
 
@@ -304,10 +345,10 @@ function bindFilterMenu(){
 
 function clearAllFilters(){
   {
-    state.tags = []; state.counties = []; state.industries = []; state.followup = ''; state.favoritesOnly = false
+    state.tags = []; state.counties = []; state.industries = []; state.districts = []; state.followup = ''; state.favoritesOnly = false
     const favCb = el('favoritesOnlyCheckbox'); if(favCb) favCb.checked = false
     const allRadio = document.querySelector('input[name=followupRadio][value=""]'); if(allRadio) allRadio.checked = true
-    fetchTagOptions(); fetchCounties(); populateIndustryFilterMenu()
+    fetchTagOptions(); fetchCounties(); populateIndustryFilterMenu(); populateDistrictFilterMenu()
     updateFilterCountBadge()
     state.page = 1
     search()
@@ -365,6 +406,7 @@ function renderContactTableRow(c){
     <td><a href="#" class="contact-name-link">${c.first_name||''} ${c.last_name||''}</a></td>
     <td>${c.organization || '<span class="muted">-</span>'}</td>
     <td>${c.industry || '<span class="muted">-</span>'}</td>
+    <td>${c.district || '<span class="muted">-</span>'}</td>
     <td>${c.title || '<span class="muted">-</span>'}</td>
     <td class="col-phone">${phone || '<span class="muted">-</span>'}</td>
     <td>${c.email ? `<a href="mailto:${c.email}">${c.email}</a>` : '<span class="muted">-</span>'}</td>
@@ -585,6 +627,7 @@ async function showContactDetail(contact){
           <div class="detail-row"><strong>Email:</strong> ${c.email? `<a href="mailto:${c.email}">${c.email}</a>` : '<span class="muted">No email</span>'}</div>
           <div class="detail-row"><strong>Phone:</strong> ${c.phone_office? `<a href="tel:${c.phone_office}">${c.phone_office}</a>` : (c.phone_cell? `<a href="tel:${c.phone_cell}">${c.phone_cell}</a>` : '<span class="muted">No phone</span>')}</div>
           <div class="detail-row"><strong>County:</strong> ${c.county || '<span class="muted">Unknown</span>'}</div>
+          <div class="detail-row"><strong>District:</strong> ${c.district ? `<a href="/organizations/${encodeURIComponent(c.district)}" title="Open this district's organization page">${escHtml(c.district)}</a>` : '<span class="muted">None</span>'}</div>
           <div class="detail-row"><strong>Tag:</strong> ${c.tag ? String(c.tag).split(',').map(t=>t.trim()).filter(Boolean).map(t=>pillHtml(escHtml(t),'small')).join(' ') : '<span class="muted">No tag assigned</span>'}</div>
           ${(()=>{
             const lists = c.lists||[]
@@ -1391,6 +1434,7 @@ async function search(){
   if(state.tags.length) params.set('tag', state.tags.join(','))
   if(state.counties.length) params.set('county', state.counties.join(','))
   if(state.view !== 'organizations' && state.industries.length) params.set('industry', state.industries.join(','))
+  if(state.view !== 'organizations' && state.districts.length) params.set('district', state.districts.join(','))
   if(state.view !== 'organizations' && state.followup) params.set('followup', state.followup)
   if(state.view !== 'organizations' && state.favoritesOnly) params.set('favorites_only', '1')
   if(state.showDeleted) params.set('show_deleted', '1')
@@ -1432,6 +1476,7 @@ async function search(){
             <th>Name</th>
             <th>Company</th>
             <th>Industry</th>
+            <th>District</th>
             <th>Title</th>
             <th class="col-phone">Phone</th>
             <th>Email</th>
@@ -1466,7 +1511,7 @@ function renderPagination(total){
 
 async function openProfile(id, defaults={}){
   try{
-    let c = {id:null, first_name:'', last_name:'', organization:'', title:'', email:'', phone_office:'', phone_cell:'', county:'', industry:'', lists:[], tag:'', ...defaults}
+    let c = {id:null, first_name:'', last_name:'', organization:'', title:'', email:'', phone_office:'', phone_cell:'', county:'', district:'', industry:'', lists:[], tag:'', ...defaults}
     if(id){
       const res = await fetch(`/api/contacts/${id}`)
       c = await res.json()
@@ -1496,6 +1541,7 @@ async function openProfile(id, defaults={}){
         <label>Tag<br><select id="cf_tag"><option value="">- Select -</option>${tagOptionsHtml}<option value="__new__">+ New tag…</option></select></label>
         <input id="cf_tag_new" placeholder="New tag name" style="display:none;margin-top:6px;" />
         <label>County<br><input id="cf_county" value="${c.county||''}" /></label>
+        <label>District<br><select id="cf_district"><option value="">- None -</option>${['Fort Worth','Dallas','Austin','Houston'].map(city => `<optgroup label="${city}">${DISTRICT_OPTIONS.filter(d => d.startsWith(city + ' ')).map(d => `<option value="${d}" ${c.district===d?'selected':''}>${d}</option>`).join('')}</optgroup>`).join('')}</select></label>
         <div id="duplicateWarning" class="flag flag-warn" style="display:none;margin-top:10px;"></div>
         <div style="margin-top:10px">
           <button id="saveContactBtn" type="button" class="btn btn-primary"><i class="fas fa-check"></i> Save</button>
@@ -1530,6 +1576,7 @@ async function saveContact(force){
     phone_cell: el('cf_cell').value.trim(),
     tag: el('cf_tag').value === '__new__' ? el('cf_tag_new').value.trim() : el('cf_tag').value.trim(),
     county: el('cf_county').value.trim(),
+    district: el('cf_district').value,
   }
   if(!id && force) payload.force_create = true
   try{
@@ -1601,6 +1648,8 @@ function switchView(view, userInitiated){
   if(favoritesOnlyCheckbox) favoritesOnlyCheckbox.disabled = (view === 'organizations')
   const industryFilterSection = el('industryFilterSection')
   if(industryFilterSection) industryFilterSection.querySelectorAll('input[type=checkbox]').forEach(cb => { cb.disabled = (view === 'organizations') })
+  const districtFilterSection = el('districtFilterSection')
+  if(districtFilterSection) districtFilterSection.querySelectorAll('input[type=checkbox]').forEach(cb => { cb.disabled = (view === 'organizations') })
   // Filters/Export/Trash don't apply to Groups (it's not a filtered contact
   // list) -- New Group only makes sense there.
   const filterWrap = el('filterMenuWrap'); const exportWrap = el('exportMenuWrap'); const newGroupBtn = el('newGroupBtn')
@@ -1773,6 +1822,7 @@ function currentExportParams(){
     else params.set('tag', state.tags.join(','))
   }
   if(state.counties.length) params.set('county', state.counties.join(','))
+  if(state.view !== 'organizations' && state.districts.length) params.set('district', state.districts.join(','))
   if(state.view !== 'organizations' && state.followup) params.set('followup', state.followup)
   if(state.view !== 'organizations' && state.favoritesOnly) params.set('favorites_only', '1')
   return params
@@ -2185,6 +2235,7 @@ window.addEventListener('load', async ()=>{
   loadTaskBadge();
   await fetchCounties();
   populateIndustryFilterMenu();
+  populateDistrictFilterMenu();
   if(['#search', '#search_roles', '#groups'].includes(window.location.hash)){
     const view = window.location.hash === '#search_roles' ? 'organizations'
       : window.location.hash === '#groups' ? 'groups' : 'people'
