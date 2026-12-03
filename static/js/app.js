@@ -299,6 +299,44 @@ function activeFilterCount(){
     + (state.followup ? 1 : 0) + (state.favoritesOnly ? 1 : 0)
 }
 
+// Column picker ("SELECT these columns"): every column shows unless it's
+// unticked. Hiding is done with a class per column on the layout, so the
+// table doesn't need re-rendering, and the choice is remembered.
+const TABLE_COLUMNS = [
+  ['company', 'Company'], ['industry', 'Industry'], ['district', 'District'],
+  ['title', 'Title'], ['phone', 'Phone'], ['email', 'Email'],
+]
+function hiddenColumns(){
+  try{ return JSON.parse(storageGet('hiddenColumns') || '[]') }catch(e){ return [] }
+}
+function applyHiddenColumns(hidden){
+  const layout = document.querySelector('.contacts-layout')
+  if(layout) TABLE_COLUMNS.forEach(([key]) => layout.classList.toggle('hide-col-' + key, hidden.includes(key)))
+  const label = el('columnPickerLabel')
+  if(label) label.textContent = hidden.length ? `(${TABLE_COLUMNS.length - hidden.length + 1} of ${TABLE_COLUMNS.length + 1})` : ''
+  const showAll = el('columnShowAllBtn')
+  if(showAll) showAll.hidden = !hidden.length
+}
+function bindColumnPicker(){
+  const box = el('columnPicker')
+  if(!box) return
+  const hidden = hiddenColumns().filter(k => TABLE_COLUMNS.some(([key]) => key === k))
+  box.innerHTML = `<label class="filter-option is-locked" title="Name is always shown"><input type="checkbox" checked disabled> <span>Name</span></label>` +
+    TABLE_COLUMNS.map(([key, label]) => `<label class="filter-option"><input type="checkbox" value="${key}" ${hidden.includes(key) ? '' : 'checked'}> <span>${label}</span></label>`).join('') +
+    `<button type="button" id="columnShowAllBtn" class="filter-clear-link column-show-all">Show all columns</button>`
+  const save = ()=>{
+    const now = Array.from(box.querySelectorAll('input[value]')).filter(cb => !cb.checked).map(cb => cb.value)
+    storageSet('hiddenColumns', JSON.stringify(now))
+    applyHiddenColumns(now)
+  }
+  box.addEventListener('change', save)
+  el('columnShowAllBtn').addEventListener('click', ()=>{
+    box.querySelectorAll('input[value]').forEach(cb => { cb.checked = true })
+    save()
+  })
+  applyHiddenColumns(hidden)
+}
+
 function updateFilterCountBadge(){
   const count = activeFilterCount()
   const head = el('filterSidebarCount')
@@ -379,7 +417,8 @@ function bindFilterMenu(){
   setFilterSidebarHidden(saved === null ? window.matchMedia('(max-width: 900px)').matches : saved === '1')
   // Each option's own listener updates `state` first (it's on the input,
   // this one is on the sidebar), then this re-runs the search.
-  sidebar.addEventListener('change', (e)=>{ if(e.target.matches('input')) scheduleFilterApply() })
+  sidebar.addEventListener('change', (e)=>{ if(e.target.matches('input') && !e.target.closest('#columnPicker')) scheduleFilterApply() })
+  bindColumnPicker()
   // Collapsible sections, remembered per section.
   let collapsed = []
   try{ collapsed = JSON.parse(storageGet('filterSectionsCollapsed') || '[]') }catch(e){}
@@ -527,12 +566,12 @@ function renderContactTableRow(c){
       </button>
     </td>
     <td><a href="#" class="contact-name-link">${c.first_name||''} ${c.last_name||''}</a></td>
-    <td>${c.organization || '<span class="muted">-</span>'}</td>
-    <td>${c.industry || '<span class="muted">-</span>'}</td>
-    <td>${c.district || '<span class="muted">-</span>'}</td>
-    <td>${c.title || '<span class="muted">-</span>'}</td>
-    <td class="col-phone">${phone || '<span class="muted">-</span>'}</td>
-    <td>${c.email ? `<a href="mailto:${c.email}">${c.email}</a>` : '<span class="muted">-</span>'}</td>
+    <td data-col="company">${c.organization || '<span class="muted">-</span>'}</td>
+    <td data-col="industry">${c.industry || '<span class="muted">-</span>'}</td>
+    <td data-col="district">${c.district || '<span class="muted">-</span>'}</td>
+    <td data-col="title">${c.title || '<span class="muted">-</span>'}</td>
+    <td class="col-phone" data-col="phone">${phone || '<span class="muted">-</span>'}</td>
+    <td data-col="email">${c.email ? `<a href="mailto:${c.email}">${c.email}</a>` : '<span class="muted">-</span>'}</td>
     ${state.showDeleted ? `<td class="col-actions">
       <button class="btn btn-sm restore-btn"><i class="fas fa-rotate-left"></i> Restore</button>
       <button class="btn btn-sm btn-danger purge-btn"><i class="fas fa-trash"></i> Delete Forever</button>
@@ -1651,12 +1690,12 @@ async function search(){
           <tr>
             <th class="col-star">${state.showDeleted ? '' : '<button id="selectPageBtn" class="select-page-btn" type="button" title="Select all on this page"><i class="fas fa-check-double"></i></button>'}</th>
             <th>Name</th>
-            <th>Company</th>
-            <th>Industry</th>
-            <th>District</th>
-            <th>Title</th>
-            <th class="col-phone">Phone</th>
-            <th>Email</th>
+            <th data-col="company">Company</th>
+            <th data-col="industry">Industry</th>
+            <th data-col="district">District</th>
+            <th data-col="title">Title</th>
+            <th class="col-phone" data-col="phone">Phone</th>
+            <th data-col="email">Email</th>
             ${state.showDeleted ? '<th>Actions</th>' : ''}
           </tr>
         </thead>
@@ -1726,7 +1765,6 @@ async function openProfile(id, defaults={}){
         <label>Cell Phone<br><input id="cf_cell" value="${c.phone_cell||''}" /></label>
         <label>Tag<br><select id="cf_tag"><option value="">- Select -</option>${tagOptionsHtml}<option value="__new__">+ New tag…</option></select></label>
         <input id="cf_tag_new" placeholder="New tag name" style="display:none;margin-top:6px;" />
-        <label>County<br><input id="cf_county" value="${c.county||''}" /></label>
         <div class="cf-district-field">District <span id="cf_district_count" class="muted"></span>
           <div id="cf_district" class="cf-district-list" role="group" aria-label="Districts">
             ${(()=>{
@@ -1784,7 +1822,6 @@ async function saveContact(force){
     phone_office: el('cf_office').value.trim(),
     phone_cell: el('cf_cell').value.trim(),
     tag: el('cf_tag').value === '__new__' ? el('cf_tag_new').value.trim() : el('cf_tag').value.trim(),
-    county: el('cf_county').value.trim(),
     district: Array.from(document.querySelectorAll('#cf_district input:checked')).map(cb => cb.value),
   }
   if(!id && force) payload.force_create = true

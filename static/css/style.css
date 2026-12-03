@@ -915,7 +915,18 @@ body.a11y table th,body.a11y table td{padding:12px 14px}
   .contacts-layout{grid-template-columns:minmax(0,1fr)}
   .filter-sidebar{position:static;max-height:none}
 }
-.cf-district-field{display:block;margin-bottom:10px}
-.cf-district-list{margin-top:4px;border:1px solid rgba(148,153,156,0.4);border-radius:8px;max-height:200px;overflow-y:auto;padding:6px 10px;background:#fff}
-.cf-district-option{display:flex;align-items:center;gap:8px;padding:3px 0;font-weight:400;cursor:pointer}
-.cf-district-option input{width:16px;height:16px;margin:0;accent-color:var(--maroon)}
+/* District checklist in the contact form: a compact grid of small, lined-up
+   checkboxes. The #contactForm prefix beats the form's general label/input
+   rules (full-width, padded inputs; block labels with 12px gaps). */
+.cf-district-field{display:block;margin-bottom:12px;font-weight:600;font-size:13px;color:var(--charcoal)}
+.cf-district-field .muted{font-weight:400}
+.cf-district-list{margin-top:4px;border:1px solid rgba(148,153,156,0.5);border-radius:12px;max-height:210px;overflow-y:auto;padding:4px 12px 10px;background:#fff;display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));column-gap:8px;row-gap:0}
+.cf-district-list .filter-subhead{grid-column:1/-1;margin:8px 0 2px}
+#contactForm .cf-district-option{display:flex;align-items:center;gap:6px;margin:0;padding:2px 0;font-size:13px;font-weight:400;line-height:1.3;color:var(--black);cursor:pointer;white-space:nowrap}
+#contactForm .cf-district-option input{display:inline-block;width:14px;height:14px;margin:0;padding:0;border-radius:3px;flex:0 0 auto;accent-color:var(--maroon)}
+/* Column picker: hide a contacts-table column when it's unticked. */
+.hide-col-company [data-col="company"],.hide-col-industry [data-col="industry"],.hide-col-district [data-col="district"],
+.hide-col-title [data-col="title"],.hide-col-phone [data-col="phone"],.hide-col-email [data-col="email"]{display:none}
+.filter-option.is-locked{opacity:.6;cursor:default}
+.column-show-all{display:block;margin-top:6px}
+.column-show-all[hidden]{display:none}

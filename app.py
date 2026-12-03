@@ -1189,7 +1189,7 @@ def create_app(config_class=Config):
         if not current_user.is_admin:
             return redirect(url_for('index'))
         return render_template('filter_options.html',
-                               kinds=[(k, v[0]) for k, v in filter_options.KINDS.items()])
+                               kinds=[(k, v[0]) for k, v in filter_options.KINDS.items() if k != 'county'])   # counties are no longer used in the UI
 
     @app.route('/admin/merge')
     def contact_merge_page():
