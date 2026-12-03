@@ -37,6 +37,9 @@ async function loadOptionLists(){
   INDUSTRY_OPTIONS = industries
 }
 
+// "Dallas D3, Dallas D4" -> ["Dallas D3", "Dallas D4"]
+function splitList(raw){ return String(raw || '').split(',').map(x => x.trim()).filter(Boolean) }
+
 // Districts grouped by city ("Dallas D3" -> "Dallas"), in list order.
 function districtGroups(){
   const groups = []
@@ -793,7 +796,7 @@ async function showContactDetail(contact){
           <div class="detail-row"><strong>Email:</strong> ${c.email? `<a href="mailto:${c.email}">${c.email}</a>` : '<span class="muted">No email</span>'}</div>
           <div class="detail-row"><strong>Phone:</strong> ${c.phone_office? `<a href="tel:${c.phone_office}">${c.phone_office}</a>` : (c.phone_cell? `<a href="tel:${c.phone_cell}">${c.phone_cell}</a>` : '<span class="muted">No phone</span>')}</div>
           <div class="detail-row"><strong>County:</strong> ${c.county || '<span class="muted">Unknown</span>'}</div>
-          <div class="detail-row"><strong>District:</strong> ${c.district ? `<a href="/organizations/${encodeURIComponent(c.district)}" title="Open this district's organization page">${escHtml(c.district)}</a>` : '<span class="muted">None</span>'}</div>
+          <div class="detail-row"><strong>District${splitList(c.district).length > 1 ? 's' : ''}:</strong> ${splitList(c.district).length ? splitList(c.district).map(d => `<a href="/organizations/${encodeURIComponent(d)}" title="Open this district's organization page">${escHtml(d)}</a>`).join(', ') : '<span class="muted">None</span>'}</div>
           <div class="detail-row"><strong>Tag:</strong> ${c.tag ? String(c.tag).split(',').map(t=>t.trim()).filter(Boolean).map(t=>pillHtml(escHtml(t),'small')).join(' ') : '<span class="muted">No tag assigned</span>'}</div>
           ${(()=>{
             const lists = c.lists||[]
@@ -1724,7 +1727,23 @@ async function openProfile(id, defaults={}){
         <label>Tag<br><select id="cf_tag"><option value="">- Select -</option>${tagOptionsHtml}<option value="__new__">+ New tag…</option></select></label>
         <input id="cf_tag_new" placeholder="New tag name" style="display:none;margin-top:6px;" />
         <label>County<br><input id="cf_county" value="${c.county||''}" /></label>
-        <label>District<br><select id="cf_district"><option value="">- None -</option>${districtGroups().map(([city, list]) => `<optgroup label="${escAttr(city)}">${list.map(d => `<option value="${escAttr(d)}" ${c.district===d?'selected':''}>${escAttr(d)}</option>`).join('')}</optgroup>`).join('')}</select></label>
+        <div class="cf-district-field">District <span id="cf_district_count" class="muted"></span>
+          <div id="cf_district" class="cf-district-list" role="group" aria-label="Districts">
+            ${(()=>{
+              // Several can be ticked. Any district on the contact that's no
+              // longer in the list is kept as a ticked option so saving
+              // doesn't silently drop it.
+              const mine = splitList(c.district)
+              const groups = districtGroups()
+              const known = new Set(DISTRICT_OPTIONS.map(d => d.toLowerCase()))
+              const extra = mine.filter(d => !known.has(d.toLowerCase()))
+              if(extra.length) groups.push(['Other', extra])
+              if(!groups.length) return '<div class="muted">No districts set up yet.</div>'
+              const on = new Set(mine.map(d => d.toLowerCase()))
+              return groups.map(([city, list]) => `<div class="filter-subhead">${escAttr(city)}</div>` + list.map(d => `<label class="cf-district-option"><input type="checkbox" value="${escAttr(d)}" ${on.has(d.toLowerCase()) ? 'checked' : ''}> ${escAttr(d)}</label>`).join('')).join('')
+            })()}
+          </div>
+        </div>
         <div id="duplicateWarning" class="flag flag-warn" style="display:none;margin-top:10px;"></div>
         <div style="margin-top:10px">
           <button id="saveContactBtn" type="button" class="btn btn-primary"><i class="fas fa-check"></i> Save</button>
@@ -1740,6 +1759,13 @@ async function openProfile(id, defaults={}){
       el('cf_tag_new').style.display = isNew ? '' : 'none'
       if(isNew) el('cf_tag_new').focus()
     })
+    const districtBox = el('cf_district')
+    const syncDistrictCount = ()=>{
+      const n = districtBox ? districtBox.querySelectorAll('input:checked').length : 0
+      const label = el('cf_district_count'); if(label) label.textContent = n ? `(${n} selected)` : ''
+    }
+    if(districtBox) districtBox.addEventListener('change', syncDistrictCount)
+    syncDistrictCount()
     el('closeModalBtn').addEventListener('click', closeModal)
     el('saveContactBtn').addEventListener('click', ()=> saveContact(false))
     el('addAnywayBtn').addEventListener('click', ()=> saveContact(true))
@@ -1759,7 +1785,7 @@ async function saveContact(force){
     phone_cell: el('cf_cell').value.trim(),
     tag: el('cf_tag').value === '__new__' ? el('cf_tag_new').value.trim() : el('cf_tag').value.trim(),
     county: el('cf_county').value.trim(),
-    district: el('cf_district').value,
+    district: Array.from(document.querySelectorAll('#cf_district input:checked')).map(cb => cb.value),
   }
   if(!id && force) payload.force_create = true
   try{

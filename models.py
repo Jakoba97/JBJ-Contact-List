@@ -89,9 +89,10 @@ class Contact(db.Model):
     active = db.Column(db.String(32), nullable=True)
     lists = db.Column(db.JSON, nullable=True)
     county = db.Column(db.String(128), nullable=True)
-    # City council district (see districts.py). Also puts the contact on
-    # that district's organization page under Community Stakeholders.
-    district = db.Column(db.String(64), nullable=True, index=True)
+    # City council district(s) (see districts.py), comma-separated. Also
+    # puts the contact on each district's organization page under
+    # Community Stakeholders.
+    district = db.Column(db.String(1024), nullable=True, index=True)   # one or more, "Dallas D3, Dallas D4"
     notes = db.Column(db.Text, nullable=True)
     data_complete = db.Column(db.Boolean, default=False, nullable=False)
     # Set when someone clicks the unsubscribe link in a sent email -- the

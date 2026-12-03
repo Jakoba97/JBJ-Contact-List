@@ -31,7 +31,7 @@ INDUSTRY_DEFAULTS = [
 KINDS = {
     'tag':      ('Tags',       'tag',      True,  False),
     'county':   ('Counties',   'county',   True,  False),
-    'district': ('Districts',  'district', False, True),
+    'district': ('Districts',  'district', True,  True),
     'industry': ('Industries', 'industry', False, False),
 }
 DEFAULTS = {'district': DISTRICT_OPTIONS, 'industry': INDUSTRY_DEFAULTS}

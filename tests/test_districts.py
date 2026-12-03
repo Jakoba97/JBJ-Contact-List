@@ -81,3 +81,52 @@ def test_import_reads_district_column(app, admin_client):
     assert res.status_code == 200, res.get_json()
     with app.app_context():
         assert Contact.query.filter_by(email='ida@example.com').first().district == 'Houston DC'
+
+
+def test_contact_can_have_several_districts(app, standard_client):
+    res = standard_client.post('/api/contacts', json={
+        'first_name': 'Multi', 'district': ['dallas d3', 'Austin District 2', 'Nowhere D9', 'Dallas D3']})
+    cid = res.get_json()['id']
+    assert standard_client.get(f'/api/contacts/{cid}').get_json()['district'] == 'Dallas D3, Austin D2'
+
+    # On both district pages, found by either filter, counted under both.
+    assert 'Multi' in standard_client.get('/organizations/Dallas%20D3').data.decode()
+    assert 'Multi' in standard_client.get('/organizations/Austin%20D2').data.decode()
+    for d in ('Dallas D3', 'Austin D2'):
+        res = standard_client.get('/api/contacts', query_string={'district': d})
+        assert [c['first_name'] for c in res.get_json()['contacts']] == ['Multi']
+    facets = standard_client.get('/api/contacts/facets').get_json()['districts']
+    assert facets == {'Dallas D3': 1, 'Austin D2': 1}
+
+    # Editing can drop one.
+    standard_client.put(f'/api/contacts/{cid}', json={'district': ['Austin D2']})
+    assert 'Multi' not in standard_client.get('/organizations/Dallas%20D3').data.decode()
+
+
+def test_district_filter_does_not_match_prefix(app, standard_client):
+    standard_client.post('/api/contacts', json={'first_name': 'Eleven', 'district': 'Dallas D11'})
+    res = standard_client.get('/api/contacts', query_string={'district': 'Dallas D1'})
+    assert res.get_json()['contacts'] == []
+
+
+def test_add_to_district_org_keeps_other_districts(app, standard_client):
+    cid = standard_client.post('/api/contacts', json={'first_name': 'K', 'district': 'Dallas D1'}).get_json()['id']
+    standard_client.post('/api/organizations/add-contacts', json={'organization': 'Houston DB', 'contact_ids': [cid]})
+    assert standard_client.get(f'/api/contacts/{cid}').get_json()['district'] == 'Dallas D1, Houston DB'
+
+
+def test_import_reads_several_districts(app, admin_client):
+    csv = ("First Name,Last Name,Email - Work,Company,District\n"
+           "Ivy,Imp,ivy@example.com,Acme,\"Dallas D2; Fort Worth District 5\"\n")
+    admin_client.post('/api/upload', data={'file': (io.BytesIO(csv.encode()), 'p.csv')},
+                      content_type='multipart/form-data')
+    with app.app_context():
+        assert Contact.query.filter_by(email='ivy@example.com').first().district == 'Dallas D2, Fort Worth D5'
+
+
+def test_renaming_a_district_inside_a_list(app, admin_client, standard_client):
+    cid = standard_client.post('/api/contacts', json={'first_name': 'R', 'district': 'Dallas D1, Dallas D2'}).get_json()['id']
+    admin_client.put('/api/admin/filter-options/district', json={'old': 'Dallas D1', 'new': 'Dallas D1 North'})
+    assert standard_client.get(f'/api/contacts/{cid}').get_json()['district'] == 'Dallas D1 North, Dallas D2'
+    admin_client.delete('/api/admin/filter-options/district', json={'value': 'Dallas D2'})
+    assert standard_client.get(f'/api/contacts/{cid}').get_json()['district'] == 'Dallas D1 North'

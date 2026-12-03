@@ -915,3 +915,7 @@ body.a11y table th,body.a11y table td{padding:12px 14px}
   .contacts-layout{grid-template-columns:minmax(0,1fr)}
   .filter-sidebar{position:static;max-height:none}
 }
+.cf-district-field{display:block;margin-bottom:10px}
+.cf-district-list{margin-top:4px;border:1px solid rgba(148,153,156,0.4);border-radius:8px;max-height:200px;overflow-y:auto;padding:6px 10px;background:#fff}
+.cf-district-option{display:flex;align-items:center;gap:8px;padding:3px 0;font-weight:400;cursor:pointer}
+.cf-district-option input{width:16px;height:16px;margin:0;accent-color:var(--maroon)}

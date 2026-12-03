@@ -20,7 +20,7 @@ from flask_limiter import Limiter                # rate-limiting tool that block
 from flask_limiter.util import get_remote_address  # helper that identifies a visitor by their IP address so rate limiting knows who to track
 from config import Config       # imports your app's settings (database URL, secret key, etc.) from config.py
 from db import db               # your database connection - all contacts, users, emails, etc. are stored and retrieved through this
-from districts import DISTRICT_CATEGORY, normalize_district
+from districts import DISTRICT_CATEGORY, normalize_district, normalize_districts, split_districts
 import filter_options
 from models import Contact, OutreachOrg, Activity, User, AuditLog, CaseStudy, Task, Group, LoginEvent, ContactFavorite, ContactNote  # imports every database table - each word is one type of record the app can store
 from schemas import ContactSchema  # defines rules for formatting contact data when sending it to the browser as JSON
@@ -75,7 +75,16 @@ def org_members_clause(names_lower):
     their company is the organization, or their council district is (each
     district is an organization under Community Stakeholders)."""
     return or_(func.lower(Contact.organization).in_(names_lower),
-               func.lower(Contact.district).in_(names_lower))
+               list_contains_clause(Contact.district, names_lower))
+
+
+def list_contains_clause(column, values):
+    """Matches when any of `values` is one of the comma-separated entries
+    in `column` ("Dallas D3, Dallas D4"), ignoring case."""
+    clauses = []
+    for v in values:
+        clauses += [column.ilike(v), column.ilike(f'{v}, %'), column.ilike(f'%, {v}'), column.ilike(f'%, {v}, %')]
+    return or_(*clauses) if clauses else false()
 
 
 def _seed_district_orgs():
@@ -201,7 +210,7 @@ def filtered_contacts_query(q=None, tag=None, county=None, contact_id=None, grou
     if district:                                               # if one or more council districts are selected...
         districts = split_multi(district)
         if districts:
-            query = query.filter(Contact.district.in_(districts))
+            query = query.filter(list_contains_clause(Contact.district, districts))  # a contact can be in several
     if industry:                                               # if one or more industries are selected...
         industries = split_multi(industry)                     # split into a list
         if industries:
@@ -960,6 +969,7 @@ def create_app(config_class=Config):
             "ALTER TABLE contacts ADD COLUMN archived_constant_contact JSON",
             "ALTER TABLE contacts ADD COLUMN district VARCHAR(64)",
             "CREATE INDEX IF NOT EXISTS ix_contacts_district ON contacts (district)",
+            "ALTER TABLE contacts ALTER COLUMN district TYPE VARCHAR(1024)",   # several districts per contact
         ]:
             try:
                 db.session.execute(db.text(stmt))    # run each ALTER TABLE statement
@@ -1725,7 +1735,7 @@ def create_app(config_class=Config):
         if 'email' in data and new_email != c.email:
             changes['email'] = {'old': c.email, 'new': new_email}
         if 'district' in data:
-            data['district'] = normalize_district(data.get('district'))
+            data['district'] = normalize_districts(data.get('district'))
         for field in ['first_name','last_name','organization','title','phone_office','phone_cell','active','county','district','notes','tag','industry']:
             if field in data:
                 old = getattr(c, field)
@@ -1837,7 +1847,7 @@ def create_app(config_class=Config):
             organization=data.get('organization') or None,
             title=data.get('title') or None,
             industry=data.get('industry') or None,
-            district=normalize_district(data.get('district')),
+            district=normalize_districts(data.get('district')),
             phone_office=data.get('phone_office') or None,
             phone_cell=data.get('phone_cell') or None,
             active=data.get('active') or None,
@@ -2062,7 +2072,7 @@ def create_app(config_class=Config):
             'tags': split_counts(grouped(Contact.tag, 'tag')),
             'counties': split_counts(grouped(Contact.county, 'county')),
             'industries': dict(grouped(Contact.industry, 'industry')),
-            'districts': dict(grouped(Contact.district, 'district')),
+            'districts': split_counts(grouped(Contact.district, 'district')),
             'followup': followup,
             'favorites': filtered_contacts_query(**dict(base, favorites_only=True)).count(),
         })
@@ -2214,7 +2224,7 @@ def create_app(config_class=Config):
         for c in contacts_query.order_by(Contact.first_name, Contact.last_name).all():
             # A contact counts toward its company's organization and, if it
             # has one, its council district's organization.
-            keys = {k.lower() for k in (c.organization, c.district) if k}
+            keys = {k.lower() for k in [c.organization, *split_districts(c.district)] if k}
             for k in keys:
                 contacts_by_org.setdefault(k, []).append(c)
 
@@ -2636,9 +2646,13 @@ def create_app(config_class=Config):
             return jsonify({'error': 'No matching contacts found.'}), 404
         updated = 0
         for c in contacts:
-            field = 'district' if district else 'organization'
-            if getattr(c, field) != name:
-                setattr(c, field, name)
+            if district:
+                current = split_districts(c.district)
+                if name.lower() not in {d.lower() for d in current}:
+                    c.district = ', '.join(current + [name])   # added alongside any other districts
+                    updated += 1
+            elif c.organization != name:
+                c.organization = name
                 updated += 1
         db.session.commit()
         log_audit('contacts_added_to_organization', 'organization', entity_label=name,

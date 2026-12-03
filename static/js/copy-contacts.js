@@ -168,7 +168,7 @@
       const opt = orgSelect.selectedOptions[0]
       const isDistrict = opt && districts.has(opt.value.toLowerCase())
       orgNote.textContent = orgSelect.value === NEW || !orgSelect.value ? ''
-        : isDistrict ? "Sets each contact's District. Their company stays the same."
+        : isDistrict ? "Adds this district to each contact (alongside any others). Their company stays the same."
         : "Sets each contact's Company to this organization."
     }
     orgSelect.addEventListener('change', ()=>{
