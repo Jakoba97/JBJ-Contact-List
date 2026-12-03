@@ -96,3 +96,29 @@ def test_imported_note_listed_separately_and_purge_removes_notes(app, admin_clie
     assert admin_client.delete(f'/api/contacts/{cid}/purge').status_code == 200
     with app.app_context():
         assert ContactNote.query.filter_by(contact_id=cid).count() == 0
+
+
+def test_facet_counts(app, standard_client):
+    _seed(app)
+    with app.app_context():
+        for c in Contact.query.all():
+            c.county = 'Dallas' if c.first_name in ('Both', 'Clergy') else 'Tarrant'
+        db.session.commit()
+    f = standard_client.get('/api/contacts/facets').get_json()
+    assert f['total'] == 5
+    assert f['tags'] == {'Chamber': 2, 'Clergy': 2, 'Education': 1}
+    assert f['counties'] == {'Dallas': 2, 'Tarrant': 3}
+    assert f['followup'][''] == 5 and f['followup']['never'] == 5
+    assert f['favorites'] == 0
+
+    # A section's counts ignore its own filter but apply the others.
+    f = standard_client.get('/api/contacts/facets', query_string={'county': 'Dallas'}).get_json()
+    assert f['total'] == 2
+    assert f['counties'] == {'Dallas': 2, 'Tarrant': 3}
+    assert f['tags'] == {'Chamber': 1, 'Clergy': 2}
+
+
+def test_contacts_page_has_filter_sidebar(app, standard_client):
+    page = standard_client.get('/').data.decode()
+    assert 'id="filterSidebar"' in page and 'id="clearFiltersBtn"' in page
+    assert 'id="applyFiltersBtn"' not in page   # changes apply right away

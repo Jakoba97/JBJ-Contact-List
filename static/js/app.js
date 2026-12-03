@@ -23,26 +23,32 @@ let state = { page: 1, limit: 25, q: '', tags: [], counties: [], industries: [],
 // only by the Clear button or a successful add-to-group.
 let selectedForGroup = new Set()
 
-// City council districts (same list as districts.py on the server). Each one
-// is also an organization under Community Stakeholders.
-const DISTRICT_OPTIONS = [
-  ...Array.from({length:10}, (_, i) => `Fort Worth D${i+2}`),
-  ...Array.from({length:14}, (_, i) => `Dallas D${i+1}`),
-  ...Array.from({length:10}, (_, i) => `Austin D${i+1}`),
-  ...'ABCDEFGHIJK'.split('').map(ch => `Houston D${ch}`),
-]
+// Council districts and industries. Admins edit both lists in
+// Admin > Filter Options, so they're loaded from the server at startup
+// (loadOptionLists) rather than fixed here. Each district is also an
+// organization under Community Stakeholders.
+let DISTRICT_OPTIONS = []
+let INDUSTRY_OPTIONS = []
 
-// Approved industry list for the Add/Edit Contact form's Industry dropdown.
-const INDUSTRY_OPTIONS = [
-  'Activist','Advertising','Aerospace & Defense','Agriculture','Apparel','Architecture',
-  'Banking','Biotechnology','Business Services','Chemicals','Communications','Construction',
-  'Consulting','Design','Education','Electronics','Energy','Engineering','Entertainment',
-  'Environmental','Federal Government','Finance','Food & Beverage','Government','Healthcare',
-  'Hospitality','Insurance','Labor','Local Government','Machinery','Manufacturing','Media',
-  'News','Not For Profit','Other','Public Engagement','Real Estate','Recreation','Religion',
-  'Retail','Shipping','State Government','Technology','Telecommunications','Transportation',
-  'Utilities',
-]
+async function loadOptionLists(){
+  const get = async (url)=>{ try{ const r = await fetch(url); return r.ok ? await r.json() : [] }catch(e){ return [] } }
+  const [districts, industries] = await Promise.all([get('/api/districts'), get('/api/industries')])
+  DISTRICT_OPTIONS = districts
+  INDUSTRY_OPTIONS = industries
+}
+
+// Districts grouped by city ("Dallas D3" -> "Dallas"), in list order.
+function districtGroups(){
+  const groups = []
+  DISTRICT_OPTIONS.forEach(d => {
+    const m = d.match(/^(.*\S)\s+D\w+$/)
+    const city = m ? m[1] : 'Other'
+    let g = groups.find(x => x[0] === city)
+    if(!g){ g = [city, []]; groups.push(g) }
+    g[1].push(d)
+  })
+  return groups
+}
 
 // Tracks which row is currently highlighted (Gmail-style) as its detail
 // modal is open -- purely visual, the modal itself is closed with its own X.
@@ -163,8 +169,8 @@ async function fetchTagOptions(){
     }
     menu.innerHTML = names.map(name => `
       <label class="filter-option">
-        <input type="checkbox" value="${name}" ${state.tags.includes(name) ? 'checked' : ''}>
-        <span>${name}</span>
+        <input type="checkbox" value="${escHtml(name)}" ${state.tags.includes(name) ? 'checked' : ''}>
+        <span>${escHtml(name)}</span>
       </label>
     `).join('')
     menu.querySelectorAll('input[type=checkbox]').forEach(cb => {
@@ -178,6 +184,7 @@ async function fetchTagOptions(){
       })
     })
     updateTagFilterLabel()
+    applyFacetCounts()
   }catch(e){console.warn(e)}
 }
 
@@ -199,8 +206,8 @@ async function fetchCounties(){
     }
     menu.innerHTML = names.map(name => `
       <label class="filter-option">
-        <input type="checkbox" value="${name}" ${state.counties.includes(name) ? 'checked' : ''}>
-        <span>${name}</span>
+        <input type="checkbox" value="${escHtml(name)}" ${state.counties.includes(name) ? 'checked' : ''}>
+        <span>${escHtml(name)}</span>
       </label>
     `).join('')
     menu.querySelectorAll('input[type=checkbox]').forEach(cb => {
@@ -214,6 +221,7 @@ async function fetchCounties(){
       })
     })
     updateCountyFilterLabel()
+    applyFacetCounts()
   }catch(e){console.warn(e)}
 }
 
@@ -231,8 +239,8 @@ function populateIndustryFilterMenu(){
   if(!menu) return
   menu.innerHTML = INDUSTRY_OPTIONS.map(name => `
     <label class="filter-option">
-      <input type="checkbox" value="${name}" ${state.industries.includes(name) ? 'checked' : ''}>
-      <span>${name}</span>
+      <input type="checkbox" value="${escHtml(name)}" ${state.industries.includes(name) ? 'checked' : ''}>
+      <span>${escHtml(name)}</span>
     </label>
   `).join('')
   menu.querySelectorAll('input[type=checkbox]').forEach(cb => {
@@ -246,6 +254,7 @@ function populateIndustryFilterMenu(){
     })
   })
   updateIndustryFilterLabel()
+  applyFacetCounts()
 }
 
 function updateDistrictFilterLabel(){
@@ -258,13 +267,14 @@ function updateDistrictFilterLabel(){
 function populateDistrictFilterMenu(){
   const menu = el('districtFilterMenu')
   if(!menu) return
-  const cities = ['Fort Worth', 'Dallas', 'Austin', 'Houston']
-  menu.innerHTML = cities.map(city => `
-    <div class="filter-subhead">${city}</div>
-    ${DISTRICT_OPTIONS.filter(d => d.startsWith(city + ' ')).map(name => `
+  const groups = districtGroups()
+  if(!groups.length){ menu.innerHTML = '<div class="filter-menu-empty">No districts set up yet.</div>'; return }
+  menu.innerHTML = groups.map(([city, list]) => `
+    <div class="filter-subhead">${escHtml(city)}</div>
+    ${list.map(name => `
       <label class="filter-option">
-        <input type="checkbox" value="${name}" ${state.districts.includes(name) ? 'checked' : ''}>
-        <span>${name}</span>
+        <input type="checkbox" value="${escHtml(name)}" ${state.districts.includes(name) ? 'checked' : ''}>
+        <span>${escHtml(name)}</span>
       </label>`).join('')}
   `).join('')
   menu.querySelectorAll('input[type=checkbox]').forEach(cb => {
@@ -278,6 +288,7 @@ function populateDistrictFilterMenu(){
     })
   })
   updateDistrictFilterLabel()
+  applyFacetCounts()
 }
 
 function activeFilterCount(){
@@ -286,44 +297,68 @@ function activeFilterCount(){
 }
 
 function updateFilterCountBadge(){
+  const count = activeFilterCount()
+  const head = el('filterSidebarCount')
+  if(head) head.textContent = count ? `(${count} selected)` : ''
+  const clearAll = el('clearFiltersBtn')
+  if(clearAll) clearAll.disabled = count === 0
   const badge = el('filterCountBadge')
   if(!badge) return
-  const count = activeFilterCount()
   badge.textContent = count
   badge.style.display = count ? '' : 'none'
 }
 
-// The Filters button first opens a short menu (like Excel's Sort & Filter):
-// "Filter…" opens the full filter panel, "Clear Filters" resets everything
-// and is greyed out when no filter is on.
+// The Filters button opens a short menu (like Excel's Sort & Filter):
+// show/hide the filter sidebar, or clear every filter (greyed out when none
+// is on). The sidebar itself applies each change as soon as it's clicked.
+function storageGet(key){ try{ return localStorage.getItem(key) }catch(e){ return null } }
+function storageSet(key, value){ try{ localStorage.setItem(key, value) }catch(e){} }
+
+function setFilterSidebarHidden(hidden){
+  const sidebar = el('filterSidebar')
+  if(sidebar) sidebar.classList.toggle('is-hidden', hidden)
+  const layout = document.querySelector('.contacts-layout')
+  if(layout) layout.classList.toggle('filters-hidden', hidden)
+  const label = el('filterChoiceFilterLabel')
+  if(label) label.textContent = hidden ? 'Show Filters' : 'Hide Filters'
+  storageSet('filtersHidden', hidden ? '1' : '0')
+}
+
+// Filters and the search box both search on their own -- no need to
+// press Search. Each run also picks up whatever is typed in the box.
+let filterApplyTimer = null
+function scheduleFilterApply(delay = 200){
+  updateFilterCountBadge()
+  clearTimeout(filterApplyTimer)
+  filterApplyTimer = setTimeout(()=>{
+    const si = el('searchInput')
+    if(si) state.q = si.value.trim()
+    state.page = 1
+    search()
+  }, delay)
+}
+
 function bindFilterMenu(){
   const btn = el('filterMenuBtn')
-  const menu = el('filterMenu')
   const choice = el('filterChoiceMenu')
-  if(!btn || !menu) return
+  if(!btn || !choice) return
   const clearChoice = el('filterChoiceClear')
   btn.addEventListener('click', (e)=>{
     e.stopPropagation()
-    if(!choice){
-      const opening = menu.style.display === 'none'
-      closeOtherFilterMenus('filterMenu')
-      menu.style.display = opening ? '' : 'none'
-      return
-    }
-    const opening = choice.style.display === 'none' && menu.style.display === 'none'
+    const opening = choice.style.display === 'none'
     closeOtherFilterMenus()
     if(opening){
       if(clearChoice) clearChoice.disabled = activeFilterCount() === 0
       choice.style.display = ''
     }
   })
-  menu.addEventListener('click', (e)=> e.stopPropagation())
-  if(choice) choice.addEventListener('click', (e)=> e.stopPropagation())
-  document.addEventListener('click', ()=>{ menu.style.display = 'none'; if(choice) choice.style.display = 'none' })
+  choice.addEventListener('click', (e)=> e.stopPropagation())
+  document.addEventListener('click', ()=>{ choice.style.display = 'none' })
   const filterChoice = el('filterChoiceFilter')
   if(filterChoice) filterChoice.addEventListener('click', ()=>{
     choice.style.display = 'none'
-    menu.style.display = ''
+    const sidebar = el('filterSidebar')
+    setFilterSidebarHidden(!(sidebar && sidebar.classList.contains('is-hidden')))
   })
   if(clearChoice) clearChoice.addEventListener('click', ()=>{
     choice.style.display = 'none'
@@ -331,16 +366,100 @@ function bindFilterMenu(){
     toast('Filters cleared')
   })
 
-  const applyBtn = el('applyFiltersBtn')
-  if(applyBtn) applyBtn.addEventListener('click', ()=>{
-    updateFilterCountBadge()
-    menu.style.display = 'none'
-    state.page = 1
-    search()
-  })
-
   const clearBtn = el('clearFiltersBtn')
   if(clearBtn) clearBtn.addEventListener('click', clearAllFilters)
+
+  const sidebar = el('filterSidebar')
+  if(!sidebar) return
+  // Phones start with the sidebar tucked away; after that it remembers.
+  const saved = storageGet('filtersHidden')
+  setFilterSidebarHidden(saved === null ? window.matchMedia('(max-width: 900px)').matches : saved === '1')
+  // Each option's own listener updates `state` first (it's on the input,
+  // this one is on the sidebar), then this re-runs the search.
+  sidebar.addEventListener('change', (e)=>{ if(e.target.matches('input')) scheduleFilterApply() })
+  // Collapsible sections, remembered per section.
+  let collapsed = []
+  try{ collapsed = JSON.parse(storageGet('filterSectionsCollapsed') || '[]') }catch(e){}
+  sidebar.querySelectorAll('.filter-section').forEach(sec => {
+    const toggle = sec.querySelector('.filter-section-toggle')
+    if(!toggle) return
+    const setOpen = (open)=>{
+      sec.classList.toggle('collapsed', !open)
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false')
+    }
+    setOpen(!collapsed.includes(sec.id))
+    toggle.addEventListener('click', ()=>{
+      const open = sec.classList.contains('collapsed')
+      setOpen(open)
+      collapsed = open ? collapsed.filter(id => id !== sec.id) : [...collapsed, sec.id]
+      storageSet('filterSectionsCollapsed', JSON.stringify(collapsed))
+    })
+  })
+}
+
+// --- Counts next to each filter option ---------------------------------
+// Fetched with every Contacts search. Each section's numbers include every
+// other active filter but not its own (see /api/contacts/facets).
+let lastFacets = null
+let facetSeq = 0
+
+async function fetchFacets(){
+  const mySeq = ++facetSeq
+  if(state.view === 'organizations' || state.view === 'groups'){
+    lastFacets = null
+    applyFacetCounts()
+    return
+  }
+  const params = currentSearchParams()
+  params.delete('page'); params.delete('limit')
+  try{
+    const res = await fetch(`/api/contacts/facets?${params.toString()}`)
+    if(!res.ok) return
+    const j = await res.json()
+    if(mySeq !== facetSeq) return
+    lastFacets = j
+    applyFacetCounts()
+  }catch(e){ console.warn(e) }
+}
+
+function applyFacetCounts(){
+  const f = lastFacets
+  const lower = (obj)=>{ const m = {}; Object.entries(obj || {}).forEach(([k, v]) => { m[k.toLowerCase()] = v }); return m }
+  const sources = f ? {
+    tagFilterMenu: lower(f.tags),
+    countyFilterMenu: lower(f.counties),
+    industryFilterMenu: lower(f.industries),
+    districtFilterMenu: lower(f.districts),
+    followupFilterMenu: f.followup || {},
+  } : {}
+  ;['tagFilterMenu', 'countyFilterMenu', 'industryFilterMenu', 'districtFilterMenu', 'followupFilterMenu'].forEach(id => {
+    const menu = el(id)
+    if(!menu) return
+    const counts = sources[id]
+    menu.querySelectorAll('.filter-option').forEach(opt => {
+      const input = opt.querySelector('input')
+      if(!input) return
+      const key = id === 'followupFilterMenu' ? input.value : input.value.toLowerCase()
+      setOptionCount(opt, input, counts ? (counts[key] || 0) : null)
+    })
+  })
+  const fav = el('favoritesOnlyCheckbox')
+  if(fav) setOptionCount(fav.closest('.filter-option'), fav, f ? (f.favorites || 0) : null)
+}
+
+// Show "(n)" after an option; an option that would give no results (and
+// isn't already ticked) is greyed out, like "New (0)" on a shopping site.
+function setOptionCount(opt, input, n){
+  if(!opt) return
+  let span = opt.querySelector('.filter-count')
+  if(n === null){ if(span) span.remove(); opt.classList.remove('is-empty'); return }
+  if(!span){
+    span = document.createElement('span')
+    span.className = 'filter-count'
+    opt.querySelector('span').appendChild(span)
+  }
+  span.textContent = ` (${n.toLocaleString()})`
+  opt.classList.toggle('is-empty', n === 0 && !input.checked)
 }
 
 function clearAllFilters(){
@@ -393,13 +512,14 @@ function renderContactTableRow(c){
   const key = 'contact:'+c.id
   const tr = document.createElement('tr')
   tr.className = state.selectedKey === key ? 'selected' : ''
+  tr.dataset.contactId = c.id
   const phone = c.phone_office || c.phone_cell || ''
   tr.innerHTML = `
     <td class="col-star">
       <button class="favorite-btn${c.is_favorite? ' is-favorite':''}" title="${c.is_favorite? 'Unstar' : 'Star this contact'}" aria-pressed="${c.is_favorite? 'true':'false'}">
         <i class="${c.is_favorite? 'fas':'far'} fa-star"></i>
       </button>
-      <button class="group-select-btn${selectedForGroup.has(c.id)? ' is-selected':''}" title="${selectedForGroup.has(c.id)? 'Remove from selection' : 'Select for group'}" aria-pressed="${selectedForGroup.has(c.id)? 'true':'false'}">
+      <button class="group-select-btn${selectedForGroup.has(c.id)? ' is-selected':''}" title="${selectedForGroup.has(c.id)? 'Remove from selection' : 'Select for campaign'}" aria-pressed="${selectedForGroup.has(c.id)? 'true':'false'}">
         <i class="fas fa-layer-group"></i>
       </button>
     </td>
@@ -428,7 +548,7 @@ function renderContactTableRow(c){
     if(selectedForGroup.has(c.id)){
       selectedForGroup.delete(c.id)
       groupSelectBtn.classList.remove('is-selected')
-      groupSelectBtn.title = 'Select for group'
+      groupSelectBtn.title = 'Select for campaign'
       groupSelectBtn.setAttribute('aria-pressed', 'false')
     } else {
       selectedForGroup.add(c.id)
@@ -452,17 +572,63 @@ function updateGroupSelectBar(){
   const n = selectedForGroup.size
   bar.style.display = n ? '' : 'none'
   countEl.textContent = `${n} contact${n===1?'':'s'} selected`
+  // Offer to grow the selection to everything the current filters match.
+  const allBtn = el('selectAllMatchingBtn')
+  if(allBtn){
+    const more = state.view === 'people' && !state.showDeleted && state.total > n
+    allBtn.style.display = more ? '' : 'none'
+    allBtn.textContent = `Select all ${state.total} matching`
+  }
+  const pageBtn = el('selectPageBtn')
+  if(pageBtn){
+    const allOn = (state.pageIds || []).length && state.pageIds.every(id => selectedForGroup.has(id))
+    pageBtn.classList.toggle('is-selected', !!allOn)
+    pageBtn.title = allOn ? 'Unselect all on this page' : 'Select all on this page'
+  }
+}
+
+// Redraw each row's select button from selectedForGroup.
+function refreshRowSelection(){
+  document.querySelectorAll('tr[data-contact-id]').forEach(tr => {
+    const btn = tr.querySelector('.group-select-btn')
+    if(!btn) return
+    const on = selectedForGroup.has(parseInt(tr.dataset.contactId, 10))
+    btn.classList.toggle('is-selected', on)
+    btn.title = on ? 'Remove from selection' : 'Select for campaign'
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false')
+  })
+  updateGroupSelectBar()
+}
+
+async function selectAllMatching(){
+  const params = currentSearchParams()
+  params.set('ids_only', '1')
+  params.delete('page'); params.delete('limit')
+  try{
+    const res = await fetch(`${API.contacts}?${params.toString()}`)
+    const j = await res.json()
+    ;(j.ids || []).forEach(id => selectedForGroup.add(id))
+    refreshRowSelection()
+  }catch(e){ toast('Could not select all contacts.', 'error') }
 }
 
 function bindGroupSelectBar(){
   const clearBtn = el('clearGroupSelectBtn')
   if(clearBtn) clearBtn.addEventListener('click', ()=>{
     selectedForGroup.clear()
-    updateGroupSelectBar()
-    document.querySelectorAll('.group-select-btn.is-selected').forEach(btn=>{
-      btn.classList.remove('is-selected')
-      btn.title = 'Select for group'
-      btn.setAttribute('aria-pressed', 'false')
+    refreshRowSelection()
+  })
+  const allBtn = el('selectAllMatchingBtn')
+  if(allBtn) allBtn.addEventListener('click', selectAllMatching)
+  const orgBtn = el('addToOrgBtn')
+  if(orgBtn) orgBtn.addEventListener('click', ()=>{
+    const ids = Array.from(selectedForGroup)
+    if(!ids.length || !window.openCopyContactsDialog) return
+    window.openCopyContactsDialog({
+      title: 'Add to Organization',
+      ids,
+      target: 'organization',
+      onDone: ()=>{ selectedForGroup.clear(); refreshRowSelection(); search() },
     })
   })
 
@@ -490,8 +656,8 @@ async function populateAddToGroupMenu(menu){
     const groups = j.groups || []
     const groupItems = groups.map(g => `<button type="button" class="export-menu-item add-to-group-item" data-id="${g.id}"><i class="fas fa-layer-group"></i> ${g.name}</button>`).join('')
     menu.innerHTML = `
-      ${groups.length ? groupItems : '<div class="filter-menu-empty">No groups yet.</div>'}
-      <button type="button" class="export-menu-item" id="addToGroupNewBtn"><i class="fas fa-plus"></i> New Group…</button>
+      ${groups.length ? groupItems : '<div class="filter-menu-empty">No campaigns yet.</div>'}
+      <button type="button" class="export-menu-item" id="addToGroupNewBtn"><i class="fas fa-plus"></i> New Campaign…</button>
     `
     menu.querySelectorAll('.add-to-group-item').forEach(btn=>{
       btn.addEventListener('click', ()=> addSelectedContactsToGroup(parseInt(btn.dataset.id, 10)))
@@ -501,7 +667,7 @@ async function populateAddToGroupMenu(menu){
       menu.style.display = 'none'
       openGroupForm(null, Array.from(selectedForGroup))
     })
-  }catch(e){ menu.innerHTML = '<div class="filter-menu-empty">Could not load groups.</div>' }
+  }catch(e){ menu.innerHTML = '<div class="filter-menu-empty">Could not load campaigns.</div>' }
 }
 
 async function addSelectedContactsToGroup(groupId){
@@ -513,12 +679,12 @@ async function addSelectedContactsToGroup(groupId){
     const res = await fetch(`/api/groups/${groupId}/contacts`, {
       method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({contact_ids: ids})
     })
-    if(!res.ok){ toast('Could not add contacts to group.', 'error'); return }
-    toast(`Added ${ids.length} contact${ids.length===1?'':'s'} to group`)
+    if(!res.ok){ toast('Could not add contacts to campaign.', 'error'); return }
+    toast(`Added ${ids.length} contact${ids.length===1?'':'s'} to campaign`)
     selectedForGroup.clear()
     updateGroupSelectBar()
     search()
-  }catch(e){ toast('Could not add contacts to group.', 'error'); console.error(e) }
+  }catch(e){ toast('Could not add contacts to campaign.', 'error'); console.error(e) }
 }
 
 async function toggleFavorite(c, btnEl){
@@ -600,7 +766,7 @@ function renderGroupCard(g){
     ${g.description ? `<div class="category">${g.description}</div>` : '<div class="muted">No description</div>'}
     <div class="card-actions" style="margin-top:8px;display:flex;gap:8px;">
       <button class="btn btn-sm view-btn"><i class="fas fa-eye"></i> View</button>
-      ${window.IS_ADMIN ? '<button class="btn btn-sm card-delete-btn" title="Delete group" aria-label="Delete group"><i class="fas fa-trash"></i></button>' : ''}
+      ${window.IS_ADMIN ? '<button class="btn btn-sm card-delete-btn" title="Delete campaign" aria-label="Delete campaign"><i class="fas fa-trash"></i></button>' : ''}
     </div>
   `
   div.addEventListener('click', ()=>{ selectCard(key, div, ()=> showGroupDetail(g.id)) })
@@ -816,7 +982,7 @@ function showOrgDetail(item){
 async function showGroupDetail(groupId){
   try{
     const res = await fetch(`/api/groups/${groupId}`)
-    if(!res.ok){ toast('Could not load group.', 'error'); return }
+    if(!res.ok){ toast('Could not load campaign.', 'error'); return }
     const g = await res.json()
     const panel = el('modalBody')
     if(!panel) return
@@ -837,7 +1003,7 @@ async function showGroupDetail(groupId){
             </div>
           </div>
         `).join('')}</div>`
-      : '<div class="muted">No contacts in this group yet.</div>'
+      : '<div class="muted">No contacts in this campaign yet.</div>'
     panel.innerHTML = `
       <div class="detail-card">
         <div class="detail-photo photo-placeholder"><i class="fas fa-layer-group"></i></div>
@@ -847,7 +1013,7 @@ async function showGroupDetail(groupId){
           <div class="detail-notes">${g.description ? `<div class="notes">${g.description.replace(/\n/g,'<br>')}</div>` : '<span class="muted">No description</span>'}</div>
           <div class="detail-flags" style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button id="groupEditBtn" class="btn"><i class="fas fa-pen"></i> Edit</button>
-            ${window.IS_ADMIN ? '<button id="groupDeleteBtn" class="btn" style="color:#9b1c1c;"><i class="fas fa-trash"></i> Delete Group</button>' : ''}
+            ${window.IS_ADMIN ? '<button id="groupDeleteBtn" class="btn" style="color:#9b1c1c;"><i class="fas fa-trash"></i> Delete Campaign</button>' : ''}
             ${window.CAN_EXPORT ? `
             <div class="export-wrap">
               <button id="groupExportMenuBtn" class="btn"><i class="fas fa-download"></i> Export <i class="fas fa-chevron-down" style="font-size:11px;"></i></button>
@@ -880,7 +1046,7 @@ async function showGroupDetail(groupId){
     }))
     bindGroupAddContactPicker(g.id)
     bindGroupExportMenu(g.id)
-  }catch(e){ console.error(e); toast('Could not load group.', 'error') }
+  }catch(e){ console.error(e); toast('Could not load campaign.', 'error') }
 }
 
 // Archived Constant Contact groups -- read-only, sourced from the
@@ -935,18 +1101,18 @@ async function fetchArchivedGroups(){
     const res = await fetch(API.archivedGroups)
     const groups = await res.json()
     if(!groups.length){
-      grid.innerHTML = '<div class="muted">No archived Constant Contact groups on file yet.</div>'
+      grid.innerHTML = '<div class="muted">No archived Constant Contact campaigns on file yet.</div>'
       return
     }
     grid.innerHTML = ''
     groups.forEach(g => grid.appendChild(renderArchivedGroupCard(g)))
-  }catch(e){ grid.innerHTML = '<div class="muted">Could not load archived groups.</div>' }
+  }catch(e){ grid.innerHTML = '<div class="muted">Could not load archived campaigns.</div>' }
 }
 
 async function showArchivedGroupDetail(id){
   try{
     const res = await fetch(`/api/archived-groups/${encodeURIComponent(id)}`)
-    if(!res.ok){ toast('Could not load group.', 'error'); return }
+    if(!res.ok){ toast('Could not load campaign.', 'error'); return }
     const g = await res.json()
     const panel = el('modalBody')
     if(!panel) return
@@ -966,7 +1132,7 @@ async function showArchivedGroupDetail(id){
             </div>
           </div>
         `).join('')}</div>`
-      : '<div class="muted">No contacts on file for this group.</div>'
+      : '<div class="muted">No contacts on file for this campaign.</div>'
     panel.innerHTML = `
       <div class="detail-card">
         <div class="detail-photo photo-placeholder"><i class="fas fa-box-archive"></i></div>
@@ -1003,7 +1169,7 @@ function bindGroupExportMenu(groupId){
     try{
       const res = await fetch(`/api/export/emails?group_id=${groupId}`)
       const j = await res.json()
-      if(!j.emails || j.emails.length === 0){ toast('No emails found in this group.', 'error'); return }
+      if(!j.emails || j.emails.length === 0){ toast('No emails found in this campaign.', 'error'); return }
       await navigator.clipboard.writeText(j.joined)
       toast(`Copied ${j.count} email address${j.count===1?'':'es'} to clipboard`)
     }catch(e){ toast('Could not copy emails', 'error'); console.error(e) }
@@ -1066,12 +1232,12 @@ function bindGroupAddContactPicker(groupId){
 }
 
 async function deleteGroup(g){
-  if(!confirm(`Delete the group "${g.name}"? This does not delete the contacts in it.`)) return
+  if(!confirm(`Delete the campaign "${g.name}"? This does not delete the contacts in it.`)) return
   try{
     const res = await fetch(`/api/groups/${g.id}`, {method:'DELETE'})
-    if(!res.ok){ toast('Could not delete group.', 'error'); return }
+    if(!res.ok){ toast('Could not delete campaign.', 'error'); return }
     closeModal()
-    toast('Group deleted')
+    toast('Campaign deleted')
     state.page = 1
     search()
   }catch(e){ toast('Could not reach the server.', 'error'); console.error(e) }
@@ -1085,9 +1251,9 @@ async function openGroupForm(id, pendingContactIds){
   }
   const body = el('modalBody')
   body.innerHTML = `
-    <h2>${id? 'Edit Group' : 'New Group'}</h2>
+    <h2>${id? 'Edit Campaign' : 'New Campaign'}</h2>
     <form id="groupForm" class="modal-form">
-      <label>Group name<br><input id="gf_name" value="${g.name||''}" /></label>
+      <label>Campaign name<br><input id="gf_name" value="${g.name||''}" /></label>
       <label>Description<br><textarea id="gf_description" rows="3">${g.description||''}</textarea></label>
       <div id="groupFormError" class="flag flag-warn" style="display:none;margin-top:10px;"></div>
       <div style="margin-top:10px">
@@ -1104,7 +1270,7 @@ async function openGroupForm(id, pendingContactIds){
     const description = el('gf_description').value.trim()
     const errEl = el('groupFormError')
     errEl.style.display = 'none'
-    if(!name){ errEl.textContent = 'Group name is required.'; errEl.style.display = ''; return }
+    if(!name){ errEl.textContent = 'Campaign name is required.'; errEl.style.display = ''; return }
     try{
       const res = await fetch(id ? `/api/groups/${id}` : '/api/groups', {
         method: id ? 'PUT' : 'POST',
@@ -1112,7 +1278,7 @@ async function openGroupForm(id, pendingContactIds){
         body: JSON.stringify({name, description}),
       })
       const j = await res.json()
-      if(!res.ok){ errEl.textContent = j.error || 'Could not save group.'; errEl.style.display = ''; return }
+      if(!res.ok){ errEl.textContent = j.error || 'Could not save campaign.'; errEl.style.display = ''; return }
       if(!id && pendingContactIds && pendingContactIds.length){
         await fetch(`/api/groups/${j.id}/contacts`, {
           method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({contact_ids: pendingContactIds})
@@ -1424,11 +1590,9 @@ function bindTasksPanel(){
 // searchSeq guards against races between overlapping calls (e.g. a slower
 // earlier fetch resolving after a faster, later one and overwriting it).
 let searchSeq = 0
-async function search(){
-  const mySeq = ++searchSeq
-  const out = el('results')
-  out.innerHTML = '<div>Loading…</div>'
-  fetchStats()
+// Query string for the current page of the list -- also used by
+// "Select all matching" so it asks for exactly what's being shown.
+function currentSearchParams(){
   const params = new URLSearchParams({page: state.page, limit: state.limit})
   if(state.q) params.set('q', state.q)
   if(state.tags.length) params.set('tag', state.tags.join(','))
@@ -1438,6 +1602,16 @@ async function search(){
   if(state.view !== 'organizations' && state.followup) params.set('followup', state.followup)
   if(state.view !== 'organizations' && state.favoritesOnly) params.set('favorites_only', '1')
   if(state.showDeleted) params.set('show_deleted', '1')
+  return params
+}
+
+async function search(){
+  const mySeq = ++searchSeq
+  const out = el('results')
+  out.innerHTML = '<div>Loading…</div>'
+  fetchStats()
+  fetchFacets()
+  const params = currentSearchParams()
   try{
     if(state.view === 'groups'){
       const res = await fetch(API.groups + '?' + params.toString())
@@ -1445,7 +1619,7 @@ async function search(){
       if(mySeq !== searchSeq) return
       out.innerHTML = ''
       state.total = j.total || 0
-      if(!j.groups || j.groups.length === 0){ out.innerHTML = '<div>No groups yet. Click "New Group" to create one.</div>'; renderPagination(state.total); return }
+      if(!j.groups || j.groups.length === 0){ out.innerHTML = '<div>No campaigns yet. Click "New Campaign" to create one.</div>'; renderPagination(state.total); return }
       out.className = 'results-grid'
       j.groups.forEach(g => out.appendChild(renderGroupCard(g)))
       renderPagination(state.total)
@@ -1472,7 +1646,7 @@ async function search(){
       table.innerHTML = `
         <thead>
           <tr>
-            <th class="col-star"></th>
+            <th class="col-star">${state.showDeleted ? '' : '<button id="selectPageBtn" class="select-page-btn" type="button" title="Select all on this page"><i class="fas fa-check-double"></i></button>'}</th>
             <th>Name</th>
             <th>Company</th>
             <th>Industry</th>
@@ -1487,7 +1661,16 @@ async function search(){
       `
       const tbody = table.querySelector('tbody')
       j.contacts.forEach(c => tbody.appendChild(renderContactTableRow(c)))
+      state.pageIds = j.contacts.map(c => c.id)
+      const selectPageBtn = table.querySelector('#selectPageBtn')
+      if(selectPageBtn) selectPageBtn.addEventListener('click', (e)=>{
+        e.stopPropagation()
+        const allOn = state.pageIds.length && state.pageIds.every(id => selectedForGroup.has(id))
+        state.pageIds.forEach(id => allOn ? selectedForGroup.delete(id) : selectedForGroup.add(id))
+        refreshRowSelection()
+      })
       out.appendChild(table)
+      refreshRowSelection()
       renderPagination(state.total)
     }
   }catch(e){ if(mySeq===searchSeq) out.innerHTML = '<div>Error loading results</div>'; console.error(e) }
@@ -1534,14 +1717,14 @@ async function openProfile(id, defaults={}){
         <label>Last name<br><input id="cf_last" value="${c.last_name||''}" /></label>
         <label>Organization<br><input id="cf_org" value="${c.organization||''}" /></label>
         <label>Title<br><input id="cf_title" value="${c.title||''}" /></label>
-        <label>Industry<br><select id="cf_industry"><option value="">- Select -</option>${INDUSTRY_OPTIONS.map(i=>`<option value="${i}" ${c.industry===i?'selected':''}>${i}</option>`).join('')}</select></label>
+        <label>Industry<br><select id="cf_industry"><option value="">- Select -</option>${(c.industry && !INDUSTRY_OPTIONS.includes(c.industry) ? [c.industry, ...INDUSTRY_OPTIONS] : INDUSTRY_OPTIONS).map(i=>`<option value="${escAttr(i)}" ${c.industry===i?'selected':''}>${escAttr(i)}</option>`).join('')}</select></label>
         <label>Email<br><input id="cf_email" value="${c.email||''}" /></label>
         <label>Office Phone<br><input id="cf_office" value="${c.phone_office||''}" /></label>
         <label>Cell Phone<br><input id="cf_cell" value="${c.phone_cell||''}" /></label>
         <label>Tag<br><select id="cf_tag"><option value="">- Select -</option>${tagOptionsHtml}<option value="__new__">+ New tag…</option></select></label>
         <input id="cf_tag_new" placeholder="New tag name" style="display:none;margin-top:6px;" />
         <label>County<br><input id="cf_county" value="${c.county||''}" /></label>
-        <label>District<br><select id="cf_district"><option value="">- None -</option>${['Fort Worth','Dallas','Austin','Houston'].map(city => `<optgroup label="${city}">${DISTRICT_OPTIONS.filter(d => d.startsWith(city + ' ')).map(d => `<option value="${d}" ${c.district===d?'selected':''}>${d}</option>`).join('')}</optgroup>`).join('')}</select></label>
+        <label>District<br><select id="cf_district"><option value="">- None -</option>${districtGroups().map(([city, list]) => `<optgroup label="${escAttr(city)}">${list.map(d => `<option value="${escAttr(d)}" ${c.district===d?'selected':''}>${escAttr(d)}</option>`).join('')}</optgroup>`).join('')}</select></label>
         <div id="duplicateWarning" class="flag flag-warn" style="display:none;margin-top:10px;"></div>
         <div style="margin-top:10px">
           <button id="saveContactBtn" type="button" class="btn btn-primary"><i class="fas fa-check"></i> Save</button>
@@ -1654,12 +1837,14 @@ function switchView(view, userInitiated){
   // list) -- New Group only makes sense there.
   const filterWrap = el('filterMenuWrap'); const exportWrap = el('exportMenuWrap'); const newGroupBtn = el('newGroupBtn')
   if(filterWrap) filterWrap.style.display = (view === 'groups') ? 'none' : ''
+  const contactsLayout = document.querySelector('.contacts-layout')
+  if(contactsLayout) contactsLayout.classList.toggle('no-filters', view === 'groups')
   if(exportWrap) exportWrap.style.display = (view === 'groups') ? 'none' : ''
   if(delBtn) delBtn.style.display = (view === 'groups') ? 'none' : ''
   if(newGroupBtn) newGroupBtn.style.display = (view === 'groups') ? '' : 'none'
   const si = el('searchInput')
   if(si) si.placeholder = view === 'people' ? 'Search by Name, Organization, Title, or Email...'
-    : view === 'groups' ? 'Search by group name or description...'
+    : view === 'groups' ? 'Search by campaign name or description...'
     : 'Search by Organization or Category...'
   if(userInitiated && changed){
     const hash = view === 'organizations' ? '#search_roles' : view === 'groups' ? '#groups' : '#search'
@@ -1687,7 +1872,11 @@ function bind(){
       if(state.q){ state.q = ''; state.page = 1; search() }
     })
   }
-  el('searchInput').addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ state.q = el('searchInput').value.trim(); state.page = 1; search() } })
+  el('searchInput').addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ clearTimeout(filterApplyTimer); state.q = el('searchInput').value.trim(); state.page = 1; search() } })
+  // Search as you type, once typing pauses (only when the text changed).
+  el('searchInput').addEventListener('input', ()=>{
+    if(el('searchInput').value.trim() !== state.q) scheduleFilterApply(350)
+  })
 
   const viewPeopleBtn = el('viewPeopleBtn')
   const viewOrgBtn = el('viewOrgBtn')
@@ -2234,8 +2423,10 @@ window.addEventListener('load', async ()=>{
   bind();
   loadTaskBadge();
   await fetchCounties();
+  await loadOptionLists();
   populateIndustryFilterMenu();
   populateDistrictFilterMenu();
+  updateFilterCountBadge();
   if(['#search', '#search_roles', '#groups'].includes(window.location.hash)){
     const view = window.location.hash === '#search_roles' ? 'organizations'
       : window.location.hash === '#groups' ? 'groups' : 'people'

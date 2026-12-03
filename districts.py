@@ -15,15 +15,21 @@ DISTRICT_OPTIONS = (
     + [f'Houston D{ch}' for ch in 'ABCDEFGHIJK']        # Houston DA - DK
 )
 
-_BY_KEY = {re.sub(r'\s+', ' ', d.lower()): d for d in DISTRICT_OPTIONS}
+
+def _key(value):
+    text = re.sub(r'\s+', ' ', str(value).strip().lower())
+    return re.sub(r'\bdistrict\s*', 'd', text)
 
 
-def normalize_district(value):
+def normalize_district(value, options=None):
     """Map typed or imported text to its dropdown value, e.g.
     "dallas d3" or "Dallas District 3" -> "Dallas D3". Anything that isn't
-    one of the districts comes back as None."""
+    one of the districts comes back as None. The list is the one admins
+    edit (Admin > Filter Options) unless `options` is given."""
     if not value:
         return None
-    text = re.sub(r'\s+', ' ', str(value).strip().lower())
-    text = re.sub(r'\bdistrict\s*', 'd', text)
-    return _BY_KEY.get(text)
+    if options is None:
+        from filter_options import district_values   # late import: avoids a cycle
+        options = district_values()
+    by_key = {_key(d): d for d in options}
+    return by_key.get(_key(value))

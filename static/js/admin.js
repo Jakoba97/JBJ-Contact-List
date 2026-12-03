@@ -31,7 +31,7 @@ function showSummary(obj){
   // Group / organization results. Names come from user input, so use textContent.
   const t = obj.targets || {}
   const extra = []
-  if(t.group) extra.push(`${t.group.added} added to ${t.group_created ? 'new ' : ''}group "${t.group.name}"`)
+  if(t.group) extra.push(`${t.group.added} added to ${t.group_created ? 'new ' : ''}campaign "${t.group.name}"`)
   if(t.organization) extra.push(`${t.organization.total} set to ${t.organization_created ? 'new ' : ''}organization "${t.organization.name}"`)
   const skipped = obj.contacts && obj.contacts.not_in_crm
   if(skipped) extra.push(`${skipped} not in the CRM, skipped`)
@@ -177,14 +177,14 @@ async function loadImportTargets(){
     const r = await fetch('/api/upload/targets')
     if(!r.ok) throw new Error(`HTTP ${r.status}`)
     const t = await r.json()
-    fillSelect($('tgtGroupSelect'), 'Choose a group…',
-      t.groups.map(g=>[String(g.id), `${g.name} (${g.contact_count})`]), '+ Create new group…')
+    fillSelect($('tgtGroupSelect'), 'Choose a campaign…',
+      t.groups.map(g=>[String(g.id), `${g.name} (${g.contact_count})`]), '+ Create new campaign…')
     fillOrgSelect($('tgtOrgSelect'), t.organizations, t.org_categories)
     fillSelect($('tgtOrgCategory'), 'Select category…',
       t.org_categories.map(c=>[c, c]), null)
   } catch(e){
     // Pickers still work for creating new ones; just no existing choices.
-    fillSelect($('tgtGroupSelect'), 'Could not load groups', [], '+ Create new group…')
+    fillSelect($('tgtGroupSelect'), 'Could not load campaigns', [], '+ Create new campaign…')
     fillSelect($('tgtOrgSelect'), 'Could not load organizations', [], '+ Create new organization…')
     fillSelect($('tgtOrgCategory'), 'Could not load categories', [], null)
   }
@@ -221,11 +221,11 @@ function collectTargets(){
     const v = $('tgtGroupSelect').value
     if(v === NEW_OPTION){
       const name = $('tgtGroupNew').value.trim()
-      if(!name) return err('Enter a name for the new group.')
+      if(!name) return err('Enter a name for the new campaign.')
       out.group_name = name
     } else if(v){
       out.group_id = v
-    } else return err('Choose a group, or create a new one.')
+    } else return err('Choose a campaign, or create a new one.')
   }
   if($('tgtOrg').checked){
     out.add_org = '1'

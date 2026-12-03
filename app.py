@@ -20,7 +20,8 @@ from flask_limiter import Limiter                # rate-limiting tool that block
 from flask_limiter.util import get_remote_address  # helper that identifies a visitor by their IP address so rate limiting knows who to track
 from config import Config       # imports your app's settings (database URL, secret key, etc.) from config.py
 from db import db               # your database connection - all contacts, users, emails, etc. are stored and retrieved through this
-from districts import DISTRICT_OPTIONS, DISTRICT_CATEGORY, normalize_district
+from districts import DISTRICT_CATEGORY, normalize_district
+import filter_options
 from models import Contact, OutreachOrg, Activity, User, AuditLog, CaseStudy, Task, Group, LoginEvent, ContactFavorite, ContactNote  # imports every database table - each word is one type of record the app can store
 from schemas import ContactSchema  # defines rules for formatting contact data when sending it to the browser as JSON
 from utils import (              # imports helper functions from utils.py for handling file uploads and data cleanup
@@ -83,7 +84,7 @@ def _seed_district_orgs():
     duplicated)."""
     existing = {(o or '').lower() for (o,) in db.session.query(OutreachOrg.organization).all()}
     added = False
-    for name in DISTRICT_OPTIONS:
+    for name in filter_options.district_values():
         if name.lower() not in existing:
             db.session.add(OutreachOrg(tag=DISTRICT_CATEGORY, organization=name))
             added = True
@@ -272,9 +273,9 @@ ACTION_LABELS = {                                              # maps internal a
     'contact_updated': 'Edited contact',
     'contact_deleted': 'Deleted contact',
     'organization_created': 'Added organization',
-    'group_created': 'Created group',
-    'group_updated': 'Edited group',
-    'group_deleted': 'Deleted group',
+    'group_created': 'Created campaign',
+    'group_updated': 'Edited campaign',
+    'group_deleted': 'Deleted campaign',
     'spreadsheet_sync': 'Synced spreadsheet',
     'user_created': 'Created user login',
     'user_updated': 'Edited user login',
@@ -856,7 +857,7 @@ def _apply_import_targets(contacts, opts, result):
     if opts.get('group_id'):
         group = db.session.get(Group, int(opts['group_id']))
         if group is None:
-            raise ValueError('The selected group no longer exists.')
+            raise ValueError('The selected campaign no longer exists.')
     elif opts.get('group_name'):
         name = opts['group_name']
         group = Group.query.filter(func.lower(Group.name) == name.lower()).first()
@@ -967,6 +968,7 @@ def create_app(config_class=Config):
                 db.session.rollback()                # if the column already exists (or is already gone), this will fail safely - just roll back and continue
         _bootstrap_admin_user()                      # create the first admin account from .env if no users exist yet
         _seed_civic_orgs()                           # seed Dallas civic orgs into the outreach org table if not already there
+        filter_options.seed_defaults()               # built-in district/industry lists, loaded once
         _seed_district_orgs()                        # one Community Stakeholders org per council district
         _seed_demo_contacts()                        # auto-seed fake contacts on first boot if DB is empty (portfolio demo)
 
@@ -1171,53 +1173,14 @@ def create_app(config_class=Config):
         return render_template('login_audit.html', events=events, page=page, pages=pages, total=total)
 
     @app.route('/admin/tags')
-    def tag_manager():
+    @app.route('/admin/filters')
+    def filter_options_page():
+        # Admin > Filter Options: edit the lists behind the contact filters.
         if not current_user.is_admin:
             return redirect(url_for('index'))
-        rows = db.session.query(Contact.tag, func.count(Contact.id)).group_by(Contact.tag).order_by(func.count(Contact.id).desc()).all()
-        tags = [{'tag': r[0] or '', 'count': r[1]} for r in rows if r[0]]
-        return render_template('tag_manager.html', tags=tags)
+        return render_template('filter_options.html',
+                               kinds=[(k, v[0]) for k, v in filter_options.KINDS.items()])
 
-    @app.route('/api/tags/rename', methods=['POST'])
-    @login_required
-    def rename_tag():
-        if not current_user.is_admin:
-            return jsonify({'error': 'admin only'}), 403
-        data = request.get_json(force=True)
-        old, new = (data.get('old') or '').strip(), (data.get('new') or '').strip()
-        if not old or not new:
-            return jsonify({'error': 'old and new required'}), 400
-        updated = Contact.query.filter(Contact.tag == old).update({'tag': new})
-        db.session.commit()
-        return jsonify({'updated': updated})
-
-    @app.route('/api/tags/delete', methods=['POST'])
-    @login_required
-    def delete_tag():
-        if not current_user.is_admin:
-            return jsonify({'error': 'admin only'}), 403
-        data = request.get_json(force=True)
-        tag = (data.get('tag') or '').strip()
-        if not tag:
-            return jsonify({'error': 'tag required'}), 400
-        updated = Contact.query.filter(Contact.tag == tag).update({'tag': None})
-        db.session.commit()
-        return jsonify({'updated': updated})
-
-    @app.route('/api/tags/merge', methods=['POST'])
-    @login_required
-    def merge_tags():
-        if not current_user.is_admin:
-            return jsonify({'error': 'admin only'}), 403
-        data = request.get_json(force=True)
-        source, target = (data.get('source') or '').strip(), (data.get('target') or '').strip()
-        if not source or not target:
-            return jsonify({'error': 'source and target required'}), 400
-        updated = Contact.query.filter(Contact.tag == source).update({'tag': target})
-        db.session.commit()
-        return jsonify({'updated': updated})
-
-    # --- Contact deduplication & merge tool — Kadin Lee-Smith ---
     @app.route('/admin/merge')
     def contact_merge_page():
         if not current_user.is_admin:
@@ -1699,6 +1662,11 @@ def create_app(config_class=Config):
 
         query = filtered_contacts_query(q=q, tag=tag, county=county, organization=organization, industry=industry, followup=followup, favorites_only=favorites_only, incomplete_only=incomplete_only, show_deleted=show_deleted, district=district)
 
+        if request.args.get('ids_only', type=str) in ('1', 'true', 'True'):
+            # "Select all matching" on the contacts table: every id the
+            # current filters match, not just this page.
+            return jsonify({'ids': [cid for (cid,) in query.with_entities(Contact.id).all()]})
+
         total = query.count()
         results = query.order_by(func.lower(Contact.first_name), func.lower(Contact.last_name)).offset((page - 1) * limit).limit(limit).all()
         contacts = contacts_schema.dump(results)
@@ -2044,19 +2012,127 @@ def create_app(config_class=Config):
             'by_county': {k if k else '': v for k, v in per_county}
         })
 
+    @app.route('/api/contacts/facets', methods=['GET'])
+    def contact_facets():
+        # Counts shown next to each option in the filter sidebar. Like a
+        # shopping site, each section's counts apply every OTHER active
+        # filter but not its own -- so ticking "Dallas" doesn't make the
+        # other counties all drop to 0, and the number next to an option is
+        # how many contacts you'd have if you also ticked it.
+        base = dict(
+            q=request.args.get('q', type=str),
+            tag=parse_multi_param('tag'),
+            county=parse_multi_param('county'),
+            industry=parse_multi_param('industry'),
+            district=parse_multi_param('district'),
+            followup=request.args.get('followup', type=str),
+            favorites_only=request.args.get('favorites_only', type=str) in ('1', 'true', 'True'),
+            show_deleted=request.args.get('show_deleted', type=str) in ('1', 'true', 'True'),
+        )
+
+        def query_without(*keys):
+            kw = dict(base)
+            for k in keys:
+                kw[k] = False if k == 'favorites_only' else None
+            return filtered_contacts_query(**kw)
+
+        def grouped(column, without):
+            q = query_without(without).with_entities(column, func.count(func.distinct(Contact.id))).group_by(column)
+            return [(v, n) for v, n in q.all() if v]
+
+        def split_counts(rows):
+            # Tags and counties can hold several comma-separated values in
+            # one field; a contact counts once toward each of its values.
+            out, shown = {}, {}
+            for value, n in rows:
+                for part in {p.strip() for p in value.split(',') if p.strip()}:
+                    key = part.lower()
+                    shown.setdefault(key, part)
+                    out[key] = out.get(key, 0) + n
+            return {shown[k]: v for k, v in out.items()}
+
+        followup = {}
+        no_followup = dict(base, followup=None)
+        for opt in ('never', '30', '60', '90'):
+            followup[opt] = filtered_contacts_query(**dict(no_followup, followup=opt)).count()
+        followup[''] = filtered_contacts_query(**no_followup).count()
+
+        return jsonify({
+            'total': filtered_contacts_query(**base).count(),
+            'tags': split_counts(grouped(Contact.tag, 'tag')),
+            'counties': split_counts(grouped(Contact.county, 'county')),
+            'industries': dict(grouped(Contact.industry, 'industry')),
+            'districts': dict(grouped(Contact.district, 'district')),
+            'followup': followup,
+            'favorites': filtered_contacts_query(**dict(base, favorites_only=True)).count(),
+        })
+
     @app.route('/api/districts', methods=['GET'])
     def districts():
-        return jsonify(DISTRICT_OPTIONS)
+        return jsonify(filter_options.values('district'))
+
+    @app.route('/api/industries', methods=['GET'])
+    def industries():
+        return jsonify(filter_options.values('industry'))
+
+    # --- Admin > Filter Options: add / rename (or merge) / delete ---------
+    def _filter_kind_or_404(kind):
+        if kind not in filter_options.KINDS:
+            abort(404)
+
+    @app.route('/api/admin/filter-options/<kind>', methods=['GET'])
+    def admin_list_filter_options(kind):
+        if not current_user.is_admin:
+            return jsonify({'error': 'admin only'}), 403
+        _filter_kind_or_404(kind)
+        return jsonify(filter_options.list_with_counts(kind))
+
+    @app.route('/api/admin/filter-options/<kind>', methods=['POST'])
+    def admin_add_filter_option(kind):
+        if not current_user.is_admin:
+            return jsonify({'error': 'admin only'}), 403
+        _filter_kind_or_404(kind)
+        try:
+            value = filter_options.add(kind, (request.get_json(silent=True) or {}).get('value'))
+        except ValueError as e:
+            return jsonify({'error': str(e)}), 400
+        log_audit('filter_option_added', kind, entity_label=value)
+        return jsonify({'value': value}), 201
+
+    @app.route('/api/admin/filter-options/<kind>', methods=['PUT'])
+    def admin_rename_filter_option(kind):
+        if not current_user.is_admin:
+            return jsonify({'error': 'admin only'}), 403
+        _filter_kind_or_404(kind)
+        data = request.get_json(silent=True) or {}
+        try:
+            result = filter_options.rename(kind, data.get('old'), data.get('new'))
+        except LookupError as e:
+            return jsonify({'error': str(e)}), 404
+        except ValueError as e:
+            return jsonify({'error': str(e)}), 400
+        log_audit('filter_option_merged' if result['merged'] else 'filter_option_renamed', kind,
+                  entity_label=result['value'], details={'old': data.get('old'), 'new': result['value'], 'contacts': result['contacts']})
+        return jsonify(result)
+
+    @app.route('/api/admin/filter-options/<kind>', methods=['DELETE'])
+    def admin_delete_filter_option(kind):
+        if not current_user.is_admin:
+            return jsonify({'error': 'admin only'}), 403
+        _filter_kind_or_404(kind)
+        try:
+            result = filter_options.delete(kind, (request.get_json(silent=True) or {}).get('value'))
+        except LookupError as e:
+            return jsonify({'error': str(e)}), 404
+        log_audit('filter_option_deleted', kind, entity_label=result['value'], details={'contacts': result['contacts']})
+        return jsonify(result)
 
     @app.route('/api/tags', methods=['GET'])
     def tags():
         # Each comma-separated value is its own option (imports can put
         # several in one field); duplicates differing only in case collapse.
-        seen = {}
-        for (t,) in db.session.query(Contact.tag).distinct().all():
-            for v in split_tag_values(t):
-                seen.setdefault(v.lower(), v)
-        return jsonify(sorted(seen.values(), key=str.lower))
+        # Admins can add/rename/remove these in Admin > Filter Options.
+        return jsonify(filter_options.values('tag'))
 
     @app.route('/api/contact-organizations', methods=['GET'])
     def contact_organizations():
@@ -2098,14 +2174,7 @@ def create_app(config_class=Config):
         # string (e.g. "Dallas, Tarrant, Collin") -- split those apart so
         # each county name is offered exactly once in the filter, instead
         # of every distinct combination showing up as its own option.
-        rows = db.session.query(Contact.county).filter(Contact.county.isnot(None), Contact.county != '').distinct().all()
-        names = set()
-        for (val,) in rows:
-            for part in (val or '').split(','):
-                part = part.strip()
-                if part:
-                    names.add(part)
-        return jsonify(sorted(names))
+        return jsonify(filter_options.values('county'))
 
     @app.route('/api/sections', methods=['GET'])
     def sections():
@@ -2233,10 +2302,10 @@ def create_app(config_class=Config):
         data = request.get_json() or {}
         name = (data.get('name') or '').strip()
         if not name:
-            return jsonify({'error': 'group name is required'}), 400
+            return jsonify({'error': 'campaign name is required'}), 400
         existing = Group.query.filter(func.lower(Group.name) == name.lower()).first()
         if existing:
-            return jsonify({'error': 'a group with that name already exists', 'id': existing.id}), 409
+            return jsonify({'error': 'a campaign with that name already exists', 'id': existing.id}), 409
         g = Group(
             name=name,
             description=(data.get('description') or '').strip() or None,
@@ -2264,10 +2333,10 @@ def create_app(config_class=Config):
         if 'name' in data:
             name = (data.get('name') or '').strip()
             if not name:
-                return jsonify({'error': 'group name is required'}), 400
+                return jsonify({'error': 'campaign name is required'}), 400
             dupe = Group.query.filter(func.lower(Group.name) == name.lower(), Group.id != g.id).first()
             if dupe:
-                return jsonify({'error': 'a group with that name already exists', 'id': dupe.id}), 409
+                return jsonify({'error': 'a campaign with that name already exists', 'id': dupe.id}), 409
             g.name = name
         if 'description' in data:
             g.description = (data.get('description') or '').strip() or None
@@ -2364,6 +2433,12 @@ def create_app(config_class=Config):
             orgs=sorted(orgs.items(), key=lambda kv: (-kv[1], kv[0].lower())),
             avg_score=round(sum(c._score() for c in contacts) / len(contacts)) if contacts else 0,
             can_export=current_user.is_admin or current_user.can_export_contacts,
+            # For the "Copy to Group / Organization" checklist.
+            copy_people=[{
+                'id': c.id,
+                'name': ' '.join(p for p in (c.first_name, c.last_name) if p) or c.email or '(no name)',
+                'detail': ' · '.join(p for p in (c.title, c.organization) if p),
+            } for c in contacts],
             **extra,
         )
 
@@ -2426,7 +2501,7 @@ def create_app(config_class=Config):
                     matched.append(c)
                     break
         if name is None:
-            return jsonify({'error': 'group not found'}), 404
+            return jsonify({'error': 'campaign not found'}), 404
         matched.sort(key=lambda c: ((c.first_name or '').lower(), (c.last_name or '').lower()))
         return jsonify({'id': group_id, 'name': name, 'contact_count': len(matched),
                         'contacts': contacts_schema.dump(matched)})
@@ -2447,7 +2522,7 @@ def create_app(config_class=Config):
                 c.archived_constant_contact = kept  # new list, so SQLAlchemy sees the change
                 changed += 1
         if name is None:
-            return jsonify({'error': 'group not found'}), 404
+            return jsonify({'error': 'campaign not found'}), 404
         db.session.commit()
         log_audit('archived_group_deleted', 'archived_group', None, name, {'contacts_updated': changed})
         return jsonify({'deleted': True, 'name': name, 'contacts_updated': changed})
@@ -2471,12 +2546,12 @@ def create_app(config_class=Config):
             gid = (form.get('group_id') or '').strip()
             if gid:
                 if not gid.isdigit() or db.session.get(Group, int(gid)) is None:
-                    return jsonify({'error': 'selected group not found'}), 400
+                    return jsonify({'error': 'selected campaign not found'}), 400
                 opts['group_id'] = int(gid)
             elif (form.get('group_name') or '').strip():
                 opts['group_name'] = form['group_name'].strip()[:256]
             else:
-                return jsonify({'error': 'pick a group or enter a name for a new one'}), 400
+                return jsonify({'error': 'pick a campaign or enter a name for a new one'}), 400
         if form.get('add_org') == '1':
             org = (form.get('organization') or '').strip()[:256]
             if not org:
@@ -2517,12 +2592,67 @@ def create_app(config_class=Config):
     @app.route('/api/upload/targets')
     @login_required
     def upload_targets():
-        # Everything the import dialog's "Add to" pickers need, unpaginated:
-        # every group, the Organizations-page directory (OutreachOrg only --
-        # not the free-text company names on contacts) with each org's
-        # category, and the categories offered for a new org.
         if not current_user.is_admin:
             return jsonify({'error': 'admin only'}), 403
+        return jsonify(_copy_targets())
+
+    @app.route('/api/copy-targets')
+    @login_required
+    def copy_targets():
+        # Same pickers for the "Copy to Group / Organization" dialog, which
+        # every signed-in user can use (anyone can already edit contacts
+        # and groups).
+        return jsonify(_copy_targets())
+
+    @app.route('/api/organizations/add-contacts', methods=['POST'])
+    @login_required
+    def add_contacts_to_organization():
+        # Puts contacts into an Organizations-page org. A council district
+        # org sets the contact's District (their company stays); any other
+        # org becomes the contact's Company. A new org needs a category.
+        data = request.get_json(silent=True) or {}
+        name = (data.get('organization') or '').strip()
+        ids = [i for i in (data.get('contact_ids') or []) if isinstance(i, int)]
+        if not name:
+            return jsonify({'error': 'Choose an organization.'}), 400
+        if not ids:
+            return jsonify({'error': 'Choose at least one contact.'}), 400
+        district = normalize_district(name)
+        created = False
+        if district:
+            name = district
+        else:
+            existing = OutreachOrg.query.filter(func.lower(OutreachOrg.organization) == name.lower()).first()
+            if existing:
+                name = existing.organization
+            else:
+                category = (data.get('category') or '').strip()
+                if not category:
+                    return jsonify({'error': 'Choose a category for the new organization.'}), 400
+                db.session.add(OutreachOrg(tag=category, organization=name))
+                created = True
+        contacts = Contact.query.filter(Contact.id.in_(ids), Contact.deleted_at.is_(None)).all()
+        if not contacts:
+            return jsonify({'error': 'No matching contacts found.'}), 404
+        updated = 0
+        for c in contacts:
+            field = 'district' if district else 'organization'
+            if getattr(c, field) != name:
+                setattr(c, field, name)
+                updated += 1
+        db.session.commit()
+        log_audit('contacts_added_to_organization', 'organization', entity_label=name,
+                  details={'contacts': len(contacts), 'changed': updated, 'organization_created': created,
+                           'field': 'district' if district else 'company'})
+        return jsonify({'organization': name, 'organization_created': created,
+                        'contacts': len(contacts), 'updated': updated,
+                        'field': 'district' if district else 'company'})
+
+    def _copy_targets():
+        # Everything the "Add to" pickers need, unpaginated: every group,
+        # the Organizations-page directory (OutreachOrg only -- not the
+        # free-text company names on contacts) with each org's category,
+        # and the categories offered for a new org.
         groups = [{'id': g.id, 'name': g.name, 'contact_count': len(g.contact_ids or [])}
                   for g in Group.query.order_by(func.lower(Group.name)).all()]
         orgs, seen = [], set()
@@ -2532,11 +2662,12 @@ def create_app(config_class=Config):
                 seen.add(name.lower())
                 orgs.append({'name': name, 'category': (o.tag or '').strip() or 'Uncategorized'})
         categories = ordered_org_categories(t for (t,) in db.session.query(OutreachOrg.tag).distinct().all())
-        return jsonify({
+        return {
             'groups': groups,
             'organizations': orgs,
             'org_categories': categories,
-        })
+            'districts': filter_options.district_values(),
+        }
 
     @app.route('/api/upload/preview', methods=['POST'])
     @login_required

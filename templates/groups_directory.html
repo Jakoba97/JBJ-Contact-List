@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Groups — CRM Platform</title>
+  <title>Campaigns — CRM Platform</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&display=swap" rel="stylesheet">
@@ -159,16 +159,16 @@
   <a href="/#search" class="cd-back"><i class="fas fa-arrow-left"></i> Back to Dashboard</a>
   <div class="cd-header-row">
     <div>
-      <div class="cd-title">Groups</div>
+      <div class="cd-title">Campaigns</div>
       <div class="cd-subtitle">Hand-picked contact lists{% if current_user.is_admin %}, plus lists carried over from Constant Contact{% endif %}</div>
       <div class="cd-stats">
         <div class="cd-stat">
           <div class="cd-stat-num">{{ groups|length }}</div>
-          <div class="cd-stat-label">Groups</div>
+          <div class="cd-stat-label">Campaigns</div>
         </div>
         <div class="cd-stat">
           <div class="cd-stat-num">{{ member_total }}</div>
-          <div class="cd-stat-label">Contacts in Groups</div>
+          <div class="cd-stat-label">Contacts in Campaigns</div>
         </div>
         {% if current_user.is_admin %}
         <div class="cd-stat">
@@ -178,18 +178,18 @@
         {% endif %}
       </div>
     </div>
-    <button type="button" id="newGroupBtn" class="btn cd-new-btn"><i class="fas fa-plus"></i> New Group</button>
+    <button type="button" id="newGroupBtn" class="btn cd-new-btn"><i class="fas fa-plus"></i> New Campaign</button>
   </div>
 </div>
 
 <div class="cd-controls">
   <div class="cd-search-wrap">
     <i class="fas fa-search"></i>
-    <input type="text" id="cdSearch" placeholder="Search groups…" autocomplete="off">
+    <input type="text" id="cdSearch" placeholder="Search campaigns…" autocomplete="off">
   </div>
   <div class="cd-filter-btns">
     <button class="cd-filter-btn active" data-filter="all">All</button>
-    <button class="cd-filter-btn" data-filter="groups">Groups</button>
+    <button class="cd-filter-btn" data-filter="groups">Campaigns</button>
     {% if current_user.is_admin %}
     <button class="cd-filter-btn" data-filter="archived">Archived Constant Contact</button>
     {% endif %}
@@ -199,13 +199,13 @@
 <div class="cd-body">
   <div class="cd-no-results" id="cdNoResults">
     <i class="fas fa-search"></i>
-    No groups match your search.
+    No campaigns match your search.
   </div>
 
   <div class="cd-category" data-category="groups">
     <div class="cd-category-header">
       <div class="cd-category-icon"><i class="fas fa-layer-group"></i></div>
-      <span class="cd-category-name">Groups</span>
+      <span class="cd-category-name">Campaigns</span>
       <span class="cd-category-count">{{ groups|length }}</span>
     </div>
     {% if groups %}
@@ -221,14 +221,14 @@
         {% if g.description %}<div class="org-card-desc">{{ g.description }}</div>{% endif %}
         <div class="org-card-actions">
           <a href="/groups/{{ g.id }}" class="btn btn-primary btn-sm">
-            <i class="fas fa-arrow-right"></i> View Group
+            <i class="fas fa-arrow-right"></i> View Campaign
           </a>
         </div>
       </div>
       {% endfor %}
     </div>
     {% else %}
-    <p class="cd-empty">No groups yet. Use <strong>New Group</strong> above to make one.</p>
+    <p class="cd-empty">No campaigns yet. Use <strong>New Campaign</strong> above to make one.</p>
     {% endif %}
   </div>
 
@@ -259,13 +259,13 @@
 
 <div class="ng-overlay" id="ngOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="ngTitle">
   <div class="ng-box">
-    <h3 class="ng-title" id="ngTitle">New Group</h3>
+    <h3 class="ng-title" id="ngTitle">New Campaign</h3>
     <label>Name <input type="text" id="ngName" maxlength="256" placeholder="e.g. 2027 Gala Invitees"></label>
     <label>Description <textarea id="ngDesc" placeholder="Optional"></textarea></label>
     <p class="ng-error" id="ngError" hidden></p>
     <div class="ng-actions">
       <button type="button" class="btn" id="ngCancel">Cancel</button>
-      <button type="button" class="btn btn-primary" id="ngSave"><i class="fas fa-plus"></i> Create Group</button>
+      <button type="button" class="btn btn-primary" id="ngSave"><i class="fas fa-plus"></i> Create Campaign</button>
     </div>
   </div>
 </div>
@@ -286,15 +286,15 @@
   document.getElementById('ngSave').addEventListener('click', async () => {
     const name = nameEl.value.trim();
     const showErr = (m) => { errEl.textContent = m; errEl.hidden = false; };
-    if (!name) return showErr('Enter a name for the group.');
+    if (!name) return showErr('Enter a name for the campaign.');
     try {
       const r = await fetch('/api/groups', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ name, description: document.getElementById('ngDesc').value }),
       });
       const d = await r.json();
-      if (r.status === 409) return showErr('A group with that name already exists.');
-      if (!r.ok) return showErr(d.error || 'Could not create the group.');
+      if (r.status === 409) return showErr('A campaign with that name already exists.');
+      if (!r.ok) return showErr(d.error || 'Could not create the campaign.');
       window.location.href = '/groups/' + d.id;
     } catch (e) { showErr('Could not reach the server.'); }
   });

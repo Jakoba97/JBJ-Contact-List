@@ -147,7 +147,7 @@
           </script>
           <a href="/#search?q={{ org_name|urlencode }}" class="btn"><i class="fas fa-address-book"></i> All Contacts</a>
           <button type="button" id="odGroupBtn" class="btn" {% if not contacts %}disabled title="This organization has no contacts yet"{% endif %}>
-            <i class="fas fa-user-group"></i> Add Contacts to Group
+            <i class="fas fa-user-group"></i> Add Contacts to Campaign
           </button>
         </div>
       </div>
@@ -268,13 +268,13 @@
   {% if contacts %}
   <div class="og-overlay" id="ogOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="ogTitle">
     <div class="og-modal">
-      <h3 id="ogTitle"><i class="fas fa-user-group"></i> Add Contacts to Group</h3>
+      <h3 id="ogTitle"><i class="fas fa-user-group"></i> Add Contacts to Campaign</h3>
       <p class="og-sub">Contacts from {{ org_name }}</p>
 
-      <label class="og-label">Group
-        <select id="ogGroupSelect"><option value="">Loading groups…</option></select>
+      <label class="og-label">Campaign
+        <select id="ogGroupSelect"><option value="">Loading campaigns…</option></select>
       </label>
-      <label class="og-label" id="ogNewWrap" hidden>New group name
+      <label class="og-label" id="ogNewWrap" hidden>New campaign name
         <input type="text" id="ogNewName" maxlength="256" placeholder="e.g. {{ org_name }} Outreach">
       </label>
 
@@ -296,7 +296,7 @@
       <p class="og-msg" id="ogMsg" hidden></p>
       <div class="og-actions">
         <button type="button" class="og-cancel" id="ogCancel">Close</button>
-        <button type="button" class="og-submit" id="ogSubmit"><i class="fas fa-user-plus"></i> Add to Group</button>
+        <button type="button" class="og-submit" id="ogSubmit"><i class="fas fa-user-plus"></i> Add to Campaign</button>
       </div>
     </div>
   </div>
@@ -320,7 +320,7 @@
           m.append(' ')
           const a = document.createElement('a')
           a.href = '/#groups'
-          a.textContent = 'View groups'
+          a.textContent = 'View campaigns'
           m.append(a)
         }
         m.className = 'og-msg ' + kind
@@ -338,13 +338,13 @@
           if(!r.ok) throw new Error(`HTTP ${r.status}`)
           groups = (await r.json()).groups || []
           sel.innerHTML = ''
-          sel.add(new Option('Choose a group…', ''))
+          sel.add(new Option('Choose a campaign…', ''))
           groups.forEach(g=> sel.add(new Option(`${g.name} (${g.contact_count})`, String(g.id))))
         } catch(e){
           sel.innerHTML = ''
-          sel.add(new Option('Could not load groups', ''))
+          sel.add(new Option('Could not load campaigns', ''))
         }
-        sel.add(new Option('+ Create new group…', NEW))
+        sel.add(new Option('+ Create new campaign…', NEW))
       }
       function syncNew(){
         const isNew = $('ogGroupSelect').value === NEW
@@ -363,14 +363,14 @@
         const ids = boxes().filter(b=> b.checked).map(b=> Number(b.value))
         if(!ids.length) return showMsg('Select at least one contact.', 'error')
         const choice = $('ogGroupSelect').value
-        if(!choice) return showMsg('Choose a group, or create a new one.', 'error')
+        if(!choice) return showMsg('Choose a campaign, or create a new one.', 'error')
         const btn = $('ogSubmit')
         btn.disabled = true
         try {
           let groupId, name, before = 0
           if(choice === NEW){
             name = $('ogNewName').value.trim()
-            if(!name) return showMsg('Enter a name for the new group.', 'error')
+            if(!name) return showMsg('Enter a name for the new campaign.', 'error')
             const r = await fetch('/api/groups', {
               method: 'POST', headers: {'Content-Type': 'application/json'},
               body: JSON.stringify({ name, contact_ids: ids }),
@@ -380,9 +380,9 @@
               groupId = d.id  // name already taken: add to that group instead
               before = (groups.find(g=> g.id === d.id) || {}).contact_count || 0
             } else if(!r.ok){
-              return showMsg(d.error || 'Could not create the group.', 'error')
+              return showMsg(d.error || 'Could not create the campaign.', 'error')
             } else {
-              showMsg(`Created group "${d.name}" with ${ids.length} contact${ids.length === 1 ? '' : 's'}.`, 'ok', true)
+              showMsg(`Created campaign "${d.name}" with ${ids.length} contact${ids.length === 1 ? '' : 's'}.`, 'ok', true)
               await loadGroups()
               $('ogGroupSelect').value = String(d.id)
               syncNew()
@@ -397,7 +397,7 @@
             body: JSON.stringify({ contact_ids: ids }),
           })
           const d = await r.json()
-          if(!r.ok) return showMsg(d.error || 'Could not add contacts to the group.', 'error')
+          if(!r.ok) return showMsg(d.error || 'Could not add contacts to the campaign.', 'error')
           const added = d.contact_count - before
           const already = ids.length - added
           showMsg(`Added ${added} contact${added === 1 ? '' : 's'} to "${d.name}"` +

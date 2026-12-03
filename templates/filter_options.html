@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Filter Options - CRM Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="/static/css/style.css">
+  <style>
+    .adm-page-header{background:linear-gradient(165deg,var(--maroon) 0%,var(--maroon-dark) 100%);color:#fff;padding:18px 28px;display:flex;align-items:center;justify-content:space-between;gap:16px;box-shadow:0 4px 18px rgba(0,0,0,0.18);}
+    .adm-page-header-left{display:flex;align-items:center;gap:14px;}
+    .adm-page-header h1{margin:0;font-family:var(--font-display);font-size:20px;font-weight:400;color:#fff;}
+    .adm-page-header .btn{background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.3);color:#fff;}
+    .adm-page-header .btn:hover{background:rgba(255,255,255,0.2);}
+    .tm-table{width:100%;border-collapse:collapse;font-size:14px;}
+    .tm-table th{text-align:left;padding:10px 14px;border-bottom:2px solid #eee;color:#555;font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.5px;}
+    .tm-table td{padding:10px 14px;border-bottom:1px solid #f0f0f0;vertical-align:middle;}
+    .tm-table tr:hover td{background:#f9f9f9;}
+    .tm-tag-name{font-weight:600;color:#222;}
+    .tm-count{display:inline-block;background:#f0f0f0;border-radius:20px;padding:2px 10px;font-size:12px;color:#555;font-weight:600;}
+    .tm-actions{display:flex;gap:8px;align-items:center;}
+    .btn-sm{padding:5px 12px;font-size:12px;border-radius:6px;cursor:pointer;border:1px solid transparent;}
+    .btn-rename{background:#f5f5f5;border-color:#ddd;color:#333;}
+    .btn-rename:hover{background:#e8e8e8;}
+    .btn-merge{background:#e8f0fe;border-color:#bad0ff;color:#1a56db;}
+    .btn-merge:hover{background:#c7d9ff;}
+    .btn-del{background:#fef2f2;border-color:#fecaca;color:#dc2626;}
+    .btn-del:hover{background:#fee2e2;}
+    .tm-search{width:100%;max-width:360px;padding:9px 14px;border:1px solid #ddd;border-radius:8px;font-size:14px;margin-bottom:18px;}
+    .modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000;align-items:center;justify-content:center;}
+    .modal-overlay.open{display:flex;}
+    .modal-box{background:#fff;border-radius:16px;padding:32px;width:420px;max-width:95vw;box-shadow:0 20px 60px rgba(0,0,0,.3);}
+    .modal-box h3{margin:0 0 16px;font-size:18px;}
+    .modal-box input,.modal-box select{width:100%;padding:9px 12px;border:1px solid #ddd;border-radius:8px;font-size:14px;margin-bottom:14px;box-sizing:border-box;}
+    .modal-box label{display:block;font-size:12px;font-weight:600;color:#555;margin-bottom:4px;text-transform:uppercase;}
+    .modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:8px;}
+    .btn-primary{background:var(--maroon);color:#fff;border:none;padding:9px 20px;border-radius:8px;font-size:14px;cursor:pointer;font-weight:600;}
+    .btn-primary:hover{background:var(--maroon-dark);}
+    .btn-cancel{background:#f5f5f5;border:1px solid #ddd;padding:9px 20px;border-radius:8px;font-size:14px;cursor:pointer;}
+    .flash{display:none;padding:10px 16px;border-radius:8px;margin-bottom:16px;font-size:14px;}
+    .flash.success{background:#f0fdf4;border:1px solid #86efac;color:#166534;}
+    .flash.error{background:#fef2f2;border:1px solid #fecaca;color:#dc2626;}
+    .fo-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+    .fo-tab{padding:9px 18px;border-radius:999px;border:1px solid #ddd;background:#fff;cursor:pointer;font-weight:600;font-size:14px;color:#333}
+    .fo-tab.active{background:var(--maroon);border-color:var(--maroon);color:#fff}
+    .fo-toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+    .fo-toolbar .tm-search{margin:0}
+    .fo-add{display:flex;gap:8px;flex:1;min-width:260px;justify-content:flex-end}
+    .fo-add input{padding:9px 14px;border:1px solid #ddd;border-radius:8px;font-size:14px;min-width:0;flex:0 1 260px}
+    .fo-help{color:#666;font-size:13px;margin:0 0 14px}
+    .fo-merge-note{font-size:13px;color:#1a56db;margin:-6px 0 12px;display:none}
+    .tm-empty{padding:24px;text-align:center;color:#888}
+  </style>
+</head>
+<body>
+
+  <nav class="side-toolbar" id="sideToolbar">
+    <div class="toolbar-logo-wrap">
+      <img class="toolbar-logo-img" src="/static/img/logo.Maroon.png" onerror="this.style.display='none'" alt="JBJ Management">
+      
+      <span class="toolbar-brand-text">Admin</span>
+    </div>
+    <ul class="toolbar-nav-list">
+      <li><a href="/admin" class="toolbar-nav-link" title="Admin Hub"><i class="fas fa-gauge-high"></i><span class="toolbar-label">Admin Hub</span></a></li>
+      <li class="toolbar-divider" aria-hidden="true"></li>
+      <li><a href="/admin/sync" class="toolbar-nav-link" title="Sync Spreadsheet"><i class="fas fa-file-arrow-up"></i><span class="toolbar-label">Sync Spreadsheet</span></a></li>
+      <li class="toolbar-nav-active"><a href="/admin/filters" class="toolbar-nav-link" title="Filter Options"><i class="fas fa-sliders"></i><span class="toolbar-label">Filter Options</span></a></li>
+      <li><a href="/admin/merge" class="toolbar-nav-link" title="Merge Contacts"><i class="fas fa-code-merge"></i><span class="toolbar-label">Merge Contacts</span></a></li>
+      <li><a href="/admin/users" class="toolbar-nav-link" title="Manage Users"><i class="fas fa-users-gear"></i><span class="toolbar-label">Manage Users</span></a></li>
+      <li><a href="/admin/audit" class="toolbar-nav-link" title="Audit Log"><i class="fas fa-clipboard-list"></i><span class="toolbar-label">Audit Log</span></a></li>
+      <li><a href="/admin/analytics" class="toolbar-nav-link" title="Analytics"><i class="fas fa-chart-bar"></i><span class="toolbar-label">Analytics</span></a></li>
+    </ul>
+    <div class="toolbar-footer">
+      <div class="toolbar-user"><i class="fas fa-user-circle"></i><span class="toolbar-label">{{ current_user.display_name }}</span></div>
+      <div><a href="/" class="toolbar-nav-link" title="Main Hub"><i class="fas fa-house"></i><span class="toolbar-label">Main Hub</span></a></div>
+      <div><a href="/logout" class="toolbar-nav-link" title="Logout"><i class="fas fa-arrow-right-from-bracket"></i><span class="toolbar-label">Logout</span></a></div>
+    </div>
+  </nav>
+
+  <div class="app-main has-toolbar" id="appMain">
+    <nav class="top-tab-bar">
+      <div class="top-tab-bar-inner">
+        <div class="tab-bar-tabs">
+          <a href="/#search" class="top-tab"><i class="fas fa-address-book"></i><span>Contact Management</span></a>
+          <a href="/admin" class="top-tab top-tab-active"><i class="fas fa-gear"></i><span>Admin</span></a>
+        </div>
+        <div class="tab-bar-actions"><span class="tab-bar-user">{{ current_user.display_name }}</span></div>
+      </div>
+    </nav>
+
+    <div class="adm-page-header">
+      <div class="adm-page-header-left">
+        <a href="/admin" class="btn"><i class="fas fa-arrow-left"></i> Back</a>
+        <h1><i class="fas fa-sliders" style="font-size:16px;opacity:0.8;margin-right:4px;"></i> Filter Options</h1>
+      </div>
+      <span id="foSummary" style="color:rgba(255,255,255,.7);font-size:13px;"></span>
+    </div>
+
+    <main class="container admin-area" style="padding-top:28px;">
+      <div class="fo-tabs" role="tablist">
+        {% for kind, label in kinds %}
+        <button type="button" class="fo-tab" role="tab" data-kind="{{ kind }}">{{ label }}</button>
+        {% endfor %}
+      </div>
+      <p class="fo-help" id="foHelp"></p>
+      <div id="flash" class="flash"></div>
+      <div class="fo-toolbar">
+        <input type="text" id="foSearch" class="tm-search" placeholder="Search…">
+        <form class="fo-add" id="foAddForm">
+          <input type="text" id="foAddInput" placeholder="New option name" aria-label="New option name">
+          <button type="submit" class="btn-primary"><i class="fas fa-plus"></i> Add</button>
+        </form>
+      </div>
+      <section class="card" style="padding:0;overflow:hidden;">
+        <table class="tm-table">
+          <thead><tr><th id="foColName">Name</th><th>Contacts</th><th>Actions</th></tr></thead>
+          <tbody id="foBody"><tr><td colspan="3" class="tm-empty">Loading…</td></tr></tbody>
+        </table>
+      </section>
+    </main>
+  </div>
+
+  <div class="modal-overlay" id="renameModal" role="dialog" aria-modal="true" aria-labelledby="renameTitle">
+    <div class="modal-box">
+      <h3 id="renameTitle"><i class="fas fa-pen"></i> Rename</h3>
+      <label for="renameOld">Current name</label>
+      <input type="text" id="renameOld" readonly style="background:#f5f5f5;">
+      <label for="renameNew">New name</label>
+      <input type="text" id="renameNew" list="renameOptions" placeholder="Type a new name, or an existing one to merge">
+      <datalist id="renameOptions"></datalist>
+      <p class="fo-merge-note" id="mergeNote"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn-cancel" id="renameCancel">Cancel</button>
+        <button type="button" class="btn-primary" id="renameSave">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (function(){
+    const $ = id => document.getElementById(id)
+    const HELP = {
+      tag: 'Tags shown in the Tags filter and the contact form. Renaming or deleting one updates every contact that has it. Rename one to an existing tag to merge them.',
+      county: 'Counties shown in the Counties filter. Renaming or deleting one updates every contact in it. Rename one to an existing county to merge them.',
+      district: 'Council districts for the District filter and the contact form. Each district is also an organization under Community Stakeholders, so adding, renaming or deleting one does the same to its organization.',
+      industry: 'Industries for the Industry filter and the contact form. Renaming or deleting one updates every contact with it. Rename one to an existing industry to merge them.',
+    }
+    const SINGULAR = {tag: 'tag', county: 'county', district: 'district', industry: 'industry'}
+    let kind = null, rows = [], renaming = null
+
+    function flash(msg, type){
+      const el = $('flash')
+      el.textContent = msg
+      el.className = 'flash ' + (type || 'success')
+      el.style.display = 'block'
+      clearTimeout(flash.t)
+      flash.t = setTimeout(()=>{ el.style.display = 'none' }, 5000)
+    }
+
+    async function call(method, body){
+      const res = await fetch(`/api/admin/filter-options/${kind}`, {
+        method, headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : undefined,
+      })
+      let data = {}
+      try{ data = await res.json() }catch(e){}
+      if(!res.ok) throw new Error(data.error || 'Something went wrong.')
+      return data
+    }
+
+    function button(cls, icon, text, onClick){
+      const b = document.createElement('button')
+      b.type = 'button'; b.className = 'btn-sm ' + cls
+      const i = document.createElement('i'); i.className = 'fas ' + icon
+      b.append(i, ' ' + text)
+      b.addEventListener('click', onClick)
+      return b
+    }
+
+    function render(){
+      const q = $('foSearch').value.trim().toLowerCase()
+      const body = $('foBody')
+      body.innerHTML = ''
+      const shown = rows.filter(r => r.value.toLowerCase().includes(q))
+      if(!shown.length){
+        const tr = document.createElement('tr'), td = document.createElement('td')
+        td.colSpan = 3; td.className = 'tm-empty'
+        td.textContent = rows.length ? 'No matches.' : 'Nothing here yet. Add one above.'
+        tr.append(td); body.append(tr)
+      }
+      shown.forEach(r => {
+        const tr = document.createElement('tr')
+        const name = document.createElement('td'); name.className = 'tm-tag-name'; name.textContent = r.value
+        const count = document.createElement('td')
+        const pill = document.createElement('span'); pill.className = 'tm-count'; pill.textContent = r.count
+        count.append(pill)
+        const actions = document.createElement('td'); actions.className = 'tm-actions'
+        actions.append(
+          button('btn-rename', 'fa-pen', 'Rename / Merge', ()=> openRename(r.value)),
+          button('btn-del', 'fa-trash', 'Delete', (e)=> remove(r, e.currentTarget)),
+        )
+        tr.append(name, count, actions)
+        body.append(tr)
+      })
+      const total = rows.length
+      $('foSummary').textContent = `${total} ${total === 1 ? SINGULAR[kind] : $('foColName').dataset.plural}`
+    }
+
+    async function load(k){
+      kind = k
+      document.querySelectorAll('.fo-tab').forEach(t => {
+        const on = t.dataset.kind === k
+        t.classList.toggle('active', on)
+        t.setAttribute('aria-selected', on ? 'true' : 'false')
+        if(on){ $('foColName').textContent = t.textContent.replace(/ies$/, 'y').replace(/s$/, ''); $('foColName').dataset.plural = t.textContent.toLowerCase() }
+      })
+      $('foHelp').textContent = HELP[k]
+      $('foAddInput').placeholder = `New ${SINGULAR[k]} name`
+      try{ history.replaceState(null, '', '#' + k) }catch(e){}
+      $('foBody').innerHTML = '<tr><td colspan="3" class="tm-empty">Loading…</td></tr>'
+      try{
+        rows = await call('GET')
+        render()
+      }catch(e){ flash(e.message, 'error') }
+    }
+
+    function openRename(value){
+      renaming = value
+      $('renameTitle').lastChild.textContent = ` Rename ${SINGULAR[kind]}`
+      $('renameOld').value = value
+      $('renameNew').value = value
+      const list = $('renameOptions'); list.innerHTML = ''
+      rows.filter(r => r.value !== value).forEach(r => list.append(new Option(r.value, r.value)))
+      updateMergeNote()
+      $('renameModal').classList.add('open')
+      setTimeout(()=>{ $('renameNew').focus(); $('renameNew').select() }, 50)
+    }
+    function closeRename(){ $('renameModal').classList.remove('open'); renaming = null }
+    function updateMergeNote(){
+      const v = $('renameNew').value.trim().toLowerCase()
+      const target = rows.find(r => r.value.toLowerCase() === v && r.value !== renaming)
+      const note = $('mergeNote')
+      note.style.display = target ? 'block' : 'none'
+      note.textContent = target ? `“${target.value}” already exists. Saving will merge “${renaming}” into it.` : ''
+    }
+    $('renameNew').addEventListener('input', updateMergeNote)
+    $('renameNew').addEventListener('keydown', e => { if(e.key === 'Enter') $('renameSave').click() })
+    $('renameCancel').addEventListener('click', closeRename)
+    $('renameModal').addEventListener('click', e => { if(e.target === $('renameModal')) closeRename() })
+    document.addEventListener('keydown', e => { if(e.key === 'Escape') closeRename() })
+
+    $('renameSave').addEventListener('click', async ()=>{
+      const nw = $('renameNew').value.trim()
+      if(!nw){ flash('Type a new name.', 'error'); return }
+      if(nw === renaming){ closeRename(); return }
+      const btn = $('renameSave'); btn.disabled = true
+      try{
+        const r = await call('PUT', {old: renaming, new: nw})
+        flash(r.merged ? `Merged “${renaming}” into “${r.value}” (${r.contacts} contacts updated).`
+                       : `Renamed “${renaming}” to “${r.value}” (${r.contacts} contacts updated).`)
+        closeRename()
+        load(kind)
+      }catch(e){ flash(e.message, 'error') }
+      finally{ btn.disabled = false }
+    })
+
+    async function remove(r, btn){
+      const extra = kind === 'district' ? ' Its organization under Community Stakeholders will be removed too.' : ''
+      if(!confirm(`Delete “${r.value}”? It will be removed from ${r.count} contact${r.count === 1 ? '' : 's'}.${extra} This can’t be undone.`)) return
+      btn.disabled = true
+      try{
+        const d = await call('DELETE', {value: r.value})
+        flash(`Deleted “${d.value}” (${d.contacts} contacts updated).`)
+        load(kind)
+      }catch(e){ flash(e.message, 'error'); btn.disabled = false }
+    }
+
+    $('foAddForm').addEventListener('submit', async (e)=>{
+      e.preventDefault()
+      const input = $('foAddInput')
+      const value = input.value.trim()
+      if(!value) return
+      try{
+        const d = await call('POST', {value})
+        input.value = ''
+        flash(kind === 'district' ? `Added “${d.value}” and its Community Stakeholders organization.` : `Added “${d.value}”.`)
+        load(kind)
+      }catch(e){ flash(e.message, 'error') }
+    })
+    $('foSearch').addEventListener('input', render)
+    document.querySelectorAll('.fo-tab').forEach(t => t.addEventListener('click', ()=>{ $('foSearch').value = ''; load(t.dataset.kind) }))
+
+    const start = location.hash.slice(1)
+    load(document.querySelector(`.fo-tab[data-kind="${start}"]`) ? start : 'tag')
+  })()
+  </script>
+</body>
+</html>

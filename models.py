@@ -298,6 +298,17 @@ class Activity(db.Model):
         }
 
 
+class FilterOption(db.Model):
+    """One saved option in an admin-editable filter list (tags, counties,
+    districts, industries) -- see filter_options.py."""
+    __tablename__ = 'filter_options'
+
+    id = db.Column(db.Integer, primary_key=True)
+    kind = db.Column(db.String(32), nullable=False, index=True)
+    value = db.Column(db.String(256), nullable=False)
+    position = db.Column(db.Integer, nullable=False, default=0)
+
+
 class ContactNote(db.Model):
     """One note added on a contact's page. Each save is its own row (with
     who wrote it and when), so people adding notes never overwrite each

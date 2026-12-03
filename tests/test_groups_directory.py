@@ -24,7 +24,7 @@ def test_lists_groups_with_links_to_group_pages(app, standard_client):
     assert 'id="newGroupBtn"' in page
     assert '2 contacts' in page and '1 contact\n' in page
     # Contacts in groups counts each person once (A is in both groups).
-    assert '<div class="cd-stat-num">2</div>\n          <div class="cd-stat-label">Contacts in Groups' in page
+    assert '<div class="cd-stat-num">2</div>\n          <div class="cd-stat-label">Contacts in Campaigns' in page
 
 
 def test_archived_lists_only_for_admins(app, admin_client, standard_client):
@@ -36,7 +36,7 @@ def test_archived_lists_only_for_admins(app, admin_client, standard_client):
 
 def test_empty_state(app, standard_client):
     page = standard_client.get('/groups-directory').data.decode()
-    assert 'No groups yet' in page
+    assert 'No campaigns yet' in page
 
 
 def test_home_page_groups_link_points_to_new_page(app, standard_client):
