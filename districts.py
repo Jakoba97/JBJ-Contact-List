@@ -21,6 +21,28 @@ def _key(value):
     return re.sub(r'\bdistrict\s*', 'd', text)
 
 
+def district_city(name):
+    """"Fort Worth D11" -> "Fort Worth"; None if it doesn't look like a district."""
+    m = re.match(r'^(.*\S)\s+D\w+$', str(name or '').strip())
+    return m.group(1) if m else None
+
+
+def group_by_city(orgs, district_order):
+    """Split the Community Stakeholders orgs into [(city, [orgs])]: cities
+    in the order of the district list (Fort Worth, Dallas, ...), districts in
+    list order (D2 before D10), and anything else under "Other" at the end."""
+    rank = {d.lower(): i for i, d in enumerate(district_order)}
+    known = [o for o in orgs if o.organization.lower() in rank]
+    known.sort(key=lambda o: rank[o.organization.lower()])
+    sections = {}
+    for o in known:
+        sections.setdefault(district_city(o.organization) or 'Other', []).append(o)
+    others = [o for o in orgs if o.organization.lower() not in rank]
+    if others:
+        sections.setdefault('Other', []).extend(others)
+    return list(sections.items())
+
+
 def split_districts(raw):
     """A contact's districts, from the stored "Dallas D3, Dallas D4"."""
     return [p.strip() for p in str(raw or '').split(',') if p.strip()]

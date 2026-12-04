@@ -130,3 +130,13 @@ def test_renaming_a_district_inside_a_list(app, admin_client, standard_client):
     assert standard_client.get(f'/api/contacts/{cid}').get_json()['district'] == 'Dallas D1 North, Dallas D2'
     admin_client.delete('/api/admin/filter-options/district', json={'value': 'Dallas D2'})
     assert standard_client.get(f'/api/contacts/{cid}').get_json()['district'] == 'Dallas D1 North'
+
+
+def test_directory_groups_districts_by_city(app, standard_client):
+    page = standard_client.get('/community-directory').data.decode()
+    heads = [h.split('<')[0].strip() for h in page.split('class="cd-subsection-header">')[1:]]
+    assert heads == ['Fort Worth', 'Dallas', 'Austin', 'Houston']
+    # Numeric order inside a city: D2 ... D9 before D10.
+    dallas = page.split('class="cd-subsection-header">Dallas')[1].split('cd-subsection-header')[0]
+    assert dallas.index('>Dallas D2<') < dallas.index('>Dallas D10<')
+    assert 'Austin D1<' not in dallas

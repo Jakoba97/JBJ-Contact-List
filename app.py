@@ -20,7 +20,7 @@ from flask_limiter import Limiter                # rate-limiting tool that block
 from flask_limiter.util import get_remote_address  # helper that identifies a visitor by their IP address so rate limiting knows who to track
 from config import Config       # imports your app's settings (database URL, secret key, etc.) from config.py
 from db import db               # your database connection - all contacts, users, emails, etc. are stored and retrieved through this
-from districts import DISTRICT_CATEGORY, normalize_district, normalize_districts, split_districts
+from districts import DISTRICT_CATEGORY, group_by_city, normalize_district, normalize_districts, split_districts
 import filter_options
 from models import Contact, OutreachOrg, Activity, User, AuditLog, CaseStudy, Task, Group, LoginEvent, ContactFavorite, ContactNote  # imports every database table - each word is one type of record the app can store
 from schemas import ContactSchema  # defines rules for formatting contact data when sending it to the browser as JSON
@@ -1935,9 +1935,14 @@ def create_app(config_class=Config):
         civic_tags = ordered_org_categories(t for t in grouped if t != uncategorized)
         if uncategorized in grouped:
             civic_tags.append(uncategorized)
+        # Community Stakeholders is mostly council districts: show them in
+        # one section per city.
+        district_sections = group_by_city(grouped.get(DISTRICT_CATEGORY, []), filter_options.district_values())
         return render_template('community_directory.html',
             grouped=grouped,
             civic_tags=civic_tags,
+            district_category=DISTRICT_CATEGORY,
+            district_sections=district_sections,
             total=len(all_orgs),
         )
 

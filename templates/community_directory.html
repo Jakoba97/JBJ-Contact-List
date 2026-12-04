@@ -103,6 +103,15 @@
       font-weight: 600;
     }
 
+    .cd-subsection { margin-bottom: 22px; }
+    .cd-subsection:last-child { margin-bottom: 0; }
+    .cd-subsection-header {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
+      color: var(--charcoal); margin: 0 0 10px; padding-bottom: 6px;
+      border-bottom: 1px solid rgba(148,153,156,.25);
+    }
+
     .cd-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -226,17 +235,7 @@
     "Women's & Cultural": "fa-star",
   } %}
 
-  {% for tag in civic_tags %}
-  {% set orgs = grouped.get(tag, []) %}
-  {% if orgs %}
-  <div class="cd-category" data-category="{{ tag }}">
-    <div class="cd-category-header">
-      <div class="cd-category-icon"><i class="fas {{ cat_icons.get(tag, 'fa-building') }}"></i></div>
-      <span class="cd-category-name">{{ tag }}</span>
-      <span class="cd-category-count">{{ orgs|length }}</span>
-    </div>
-    <div class="cd-grid">
-      {% for org in orgs %}
+  {% macro org_card(org, tag) %}
       <div class="org-card" data-name="{{ org.organization|lower }}" data-desc="{{ (org.notes or '')|lower }}">
         <div class="org-card-name">{{ org.organization }}</div>
         {% if org.notes %}
@@ -253,8 +252,31 @@
           </a>
         </div>
       </div>
-      {% endfor %}
+  {% endmacro %}
+
+  {% for tag in civic_tags %}
+  {% set orgs = grouped.get(tag, []) %}
+  {% if orgs %}
+  <div class="cd-category" data-category="{{ tag }}">
+    <div class="cd-category-header">
+      <div class="cd-category-icon"><i class="fas {{ cat_icons.get(tag, 'fa-building') }}"></i></div>
+      <span class="cd-category-name">{{ tag }}</span>
+      <span class="cd-category-count">{{ orgs|length }}</span>
     </div>
+    {% if tag == district_category and district_sections %}
+    {% for city, city_orgs in district_sections %}
+    <div class="cd-subsection">
+      <div class="cd-subsection-header">{{ city }} <span class="cd-category-count">{{ city_orgs|length }}</span></div>
+      <div class="cd-grid">
+        {% for org in city_orgs %}{{ org_card(org, tag) }}{% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+    {% else %}
+    <div class="cd-grid">
+      {% for org in orgs %}{{ org_card(org, tag) }}{% endfor %}
+    </div>
+    {% endif %}
   </div>
   {% endif %}
   {% endfor %}
@@ -327,6 +349,10 @@
         const show = !q || card.dataset.name.includes(q) || card.dataset.desc.includes(q);
         card.style.display = show ? '' : 'none';
         if (show) catHasVisible = true;
+      });
+      // Hide a city section when search leaves none of its cards.
+      catEl.querySelectorAll('.cd-subsection').forEach(sub => {
+        sub.style.display = Array.from(sub.querySelectorAll('.org-card')).some(c => c.style.display !== 'none') ? '' : 'none';
       });
       catEl.style.display = catHasVisible ? '' : 'none';
       if (catHasVisible) anyVisible = true;
